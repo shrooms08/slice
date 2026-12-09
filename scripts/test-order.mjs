@@ -3,8 +3,11 @@
 //
 // Safety:
 // - The only product this script can order is TEST_PRODUCT ("test-gift-card-code").
-// - It creates an invoice ONLY if the product response shows the chosen package
-//   costs exactly 0. Otherwise it stops before any POST.
+// - Immediately before the invoice it reads /accounts/balance and proceeds ONLY
+//   if every returned balance is exactly 0. Otherwise it stops before any POST.
+// - payment_method is always "balance" (never crypto), cheapest package, quantity 1.
+// - One attempt: a failed POST is reported, never retried; /invoices/{id}/pay is never called.
+// - After the attempt it reads the balance again to confirm nothing was deducted.
 // - It creates at most one invoice per run, and refuses to run if your account
 //   already has an invoice for the test product.
 // - Keys are never printed. Gift codes are printed only as first 4 chars + "...".
@@ -78,18 +81,8 @@ async function main() {
   R['1. Product'] = `${prod.id} | packages ${pkgs.map((k) => `${k.value}${prod.currency}=${k.price} ${k.price_currency}-units`).join(', ') || 'none'}` +
     (prod.range ? ` | range price_rate=${prod.range.price_rate}` : '');
 
-  // ---- free check: cheapest package must have price exactly 0 ----
   const pkg = [...pkgs].sort((a, b) => Number(a.value) - Number(b.value))[0];
-  const isFree = pkg && typeof pkg.price === 'number' && pkg.price === 0;
-  if (!isFree) {
-    R['Free check'] = `STOPPED: cannot confirm free. Cheapest package ${pkg?.id ?? '(none)'} has price=${pkg?.price} ` +
-      `${pkg?.price_currency ?? ''} (decimals ${pkg?.price_decimals ?? '?'}), not 0. No invoice created.`;
-    R['2. Invoice'] = 'NOT CREATED';
-    R['3. Polling'] = 'NOT RUN';
-    R['4. Result'] = 'NOT RUN';
-    return finish();
-  }
-  R['Free check'] = `OK: ${pkg.id} price=0`;
+  if (!pkg) { R['2. Invoice'] = 'NOT CREATED: test product returned no packages'; return finish(); }
 
   // ---- one-invoice guard: refuse if an invoice for the test product already exists ----
   const existing = await call('GET', '/invoices');
@@ -97,17 +90,24 @@ async function main() {
   const prior = (existing.json?.data || []).filter((inv) => (inv.orders || []).some((o) => o.product?.id === TEST_PRODUCT));
   if (prior.length) { R['2. Invoice'] = `NOT CREATED: account already has ${prior.length} invoice(s) for ${TEST_PRODUCT} (${prior.map((i) => i.id).join(', ')})`; return finish(); }
 
-  // ---- 2. create ONE balance invoice, auto-paid (docs: Quickstart step 6) ----
+  // ---- balance guard: immediately before the invoice, every balance must be exactly 0 ----
+  const before = await readBalances();
+  if (!before.ok) { R['Balance check'] = `STOPPED: ${before.error}`; R['2. Invoice'] = 'NOT CREATED'; return finish(); }
+  R['Balance check'] = `${before.allZero ? 'OK, all zero' : 'STOPPED, non-zero balance'}: ${before.text}`;
+  if (!before.allZero) { R['2. Invoice'] = 'NOT CREATED'; return finish(); }
+
+  // ---- 2. create ONE balance invoice, auto-paid (docs: Quickstart step 6). Balance only, never crypto. ----
   const t0 = Date.now();
   const body = { products: [{ product_id: TEST_PRODUCT, package_id: pkg.id, quantity: 1 }], payment_method: 'balance', auto_pay: true };
   const c = await call('POST', '/invoices', body);
-  if (!c.ok) { R['2. Invoice'] = `FAIL: POST /invoices -> ${c.error}`; return finish(); }
+  if (!c.ok) { R['2. Invoice'] = `FAIL (not retried): POST /invoices -> ${c.error}`; return afterCheck(); }
   let inv = c.json?.data || {};
   console.log(`POST /invoices -> ${c.status}: id=${inv.id} status=${inv.status} payment=${inv.payment?.method}/${inv.payment?.status} price=${inv.payment?.price} ${inv.payment?.currency ?? ''}`);
   R['2. Invoice'] = `created id=${inv.id} | initial status=${inv.status} | payment ${inv.payment?.method} ${inv.payment?.status ?? ''} price=${inv.payment?.price} ${inv.payment?.currency ?? ''}`;
 
   // ---- 3. poll invoice and order (max 60 s) ----
-  const FINAL_INV = new Set(['complete', 'denied', 'payment_error', 'blocked', 'not_delivered', 'failed']);
+  // Observed live: a balance invoice goes not_delivered -> all_delivered, so not_delivered is NOT final.
+  const FINAL_INV = new Set(['all_delivered', 'complete', 'denied', 'payment_error', 'blocked', 'failed']);
   const FINAL_ORD = new Set(['delivered', 'failed', 'refunded']);
   let order = null, orderId = inv.orders?.[0]?.id, lastErr = null, polls = 0;
   while (Date.now() - t0 < POLL_LIMIT_MS) {
@@ -138,6 +138,23 @@ async function main() {
   }
   R['4. Result'] = `invoice id=${inv.id} | invoice status=${inv.status} | order id=${orderId ?? 'n/a'} | order status=${order?.status ?? 'n/a'} | ` +
     `redemption fields: ${fields} | code: ${code ? mask(code) : 'not found in redemption_info.code/pin'} | ${secs}s`;
+  return afterCheck();
+}
+
+// ---- balance read: top-level balance plus every entry in balances[] ----
+async function readBalances() {
+  const b = await call('GET', '/accounts/balance');
+  if (!b.ok) return { ok: false, error: `GET /accounts/balance -> ${b.error}` };
+  const d = b.json?.data || {};
+  const entries = [{ currency: `${d.currency} (top-level)`, balance: d.balance }, ...(d.balances || [])];
+  const allZero = entries.every((e) => typeof e.balance === 'number' && e.balance === 0);
+  return { ok: true, allZero, text: entries.map((e) => `${e.currency}=${e.balance}`).join(', ') };
+}
+
+// ---- after the attempt: read balance again to confirm nothing was deducted ----
+async function afterCheck() {
+  const after = await readBalances();
+  R['Balance after'] = after.ok ? `${after.text}${after.allZero ? ' (unchanged, all zero)' : ' (CHANGED: non-zero)'}` : `FAIL: ${after.error}`;
   finish();
 }
 
