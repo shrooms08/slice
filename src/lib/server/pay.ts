@@ -1,7 +1,13 @@
 // Payment: any token in, USDC out to Slice. Builds unsigned transactions and verifies confirmed
 // ones. Never signs or sends: only the payer signs, in their own wallet.
 import "server-only";
-import { ComputeBudgetProgram, PublicKey, type TokenBalance, type TransactionInstruction } from "@solana/web3.js";
+import {
+  type AddressLookupTableAccount,
+  ComputeBudgetProgram,
+  PublicKey,
+  type TokenBalance,
+  type TransactionInstruction,
+} from "@solana/web3.js";
 import type { PrepareResponse, VerifyReason, VerifyResponse } from "@/lib/api-types";
 import type { CatalogueItem } from "@/lib/catalogue";
 import { QUOTE_TTL_MS, TEST_PRICE_USD, USDC_DECIMALS, USDC_MINT } from "@/lib/payment";
@@ -9,6 +15,8 @@ import { rawToUi, uiToRaw, usdToUsdcRaw } from "@/lib/units";
 import { shortenAddress } from "@/lib/format";
 import { eurPerUsd, getCoinPrices, getOnchainPrices, getTokenInfo, SOL_COIN_ID, WRAPPED_SOL_MINT } from "@/lib/server/coingecko";
 import { isTestMode, sliceWalletAddress } from "@/lib/server/env";
+import { requirementForTransaction, TRANSFER_CU_PRICE } from "@/lib/server/fee-requirement";
+import { affordability, lamportsToSol, type Requirement } from "@/lib/fee-requirement";
 import { JupiterError, jupiterBuild, type JupiterBuild } from "@/lib/server/jupiter";
 import {
   deploymentEnv,
@@ -43,10 +51,6 @@ const MAX_OVERPAY = 0.02;
 const MAX_SIZING_ATTEMPTS = 3;
 /** Leave room for Slice's own instructions (compute limit, account creation, memo). */
 const SWAP_MAX_BYTES = [900, 750];
-/** Priority fee for the plain USDC transfer, micro-lamports per compute unit. */
-const TRANSFER_CU_PRICE = 50_000;
-/** SOL kept for fees and rent when SOL is the input. */
-const SOL_RESERVE_LAMPORTS = 5_000_000n;
 /** Validator clocks drift a little: tolerance on the block time check. */
 const BLOCK_TIME_GRACE_S = 15;
 
@@ -159,12 +163,13 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
   const input = await describeInput(mint);
 
   let built: BuiltTransaction;
+  let alts: AddressLookupTableAccount[] = [];
   let payRaw: bigint;
   let route: PrepareResponse["route"];
 
   if (mint === USDC_MINT) {
     payRaw = usdcDueRaw;
-    await assertBalance(payer, input, payRaw);
+    await assertTokenBalance(payer, input, payRaw);
     const payerUsdc = associatedTokenAddress(payer, usdcMint);
     built = await simulateOrExplain(() =>
       buildAndSimulate({
@@ -179,14 +184,15 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
     );
     route = { kind: "transfer" };
   } else {
-    let attempt: { built: BuiltTransaction; swap: JupiterBuild } | null = null;
+    let attempt: { built: BuiltTransaction; swap: JupiterBuild; alts: AddressLookupTableAccount[] } | null = null;
     // A price move between Jupiter's quote and our simulation fails the swap's slippage check:
     // re-quote once before giving up.
     let priceRetries = 1;
     for (let i = 0; i < SWAP_MAX_BYTES.length; ) {
       const maxBytes = SWAP_MAX_BYTES[i];
       const swap = await sizeSwap(input, usdDue, usdcDueRaw, payer.toBase58(), sliceUsdc.toBase58(), maxBytes);
-      await assertBalance(payer, input, BigInt(swap.inAmount));
+      await assertTokenBalance(payer, input, BigInt(swap.inAmount));
+      const swapAlts = lookupTables(swap.addressesByLookupTableAddress);
       const instructions = [
         ...createAta,
         ...swap.setupInstructions.map(fromJupiter),
@@ -201,11 +207,11 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
             feePayer: payer,
             computeBudget: swap.computeBudgetInstructions.map(fromJupiter),
             instructions,
-            alts: lookupTables(swap.addressesByLookupTableAddress),
+            alts: swapAlts,
           }),
         );
         if (b.bytes <= MAX_TX_BYTES) {
-          attempt = { built: b, swap };
+          attempt = { built: b, swap, alts: swapAlts };
           break;
         }
         i++; // Too large: try a smaller route.
@@ -218,6 +224,7 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
     }
     if (!attempt) throw new PaymentError("transaction_too_large", "This token's route is too large for one transaction.");
     built = attempt.built;
+    alts = attempt.alts;
     payRaw = BigInt(attempt.swap.inAmount);
     route = {
       kind: "jupiter",
@@ -228,6 +235,11 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
       venues: [...new Set(attempt.swap.routePlan.map((r) => r.swapInfo.label).filter((l): l is string => !!l))],
     };
   }
+
+  // SOL needed besides the amount paid, computed from this exact transaction. The simulation
+  // above already passed; this adds the payer's rent-exempt minimum and the safety margin.
+  const solRequirement = await requirementForTransaction(built.transaction, alts, payer);
+  await assertSolRequirement(payer, input, payRaw, solRequirement);
 
   const now = Date.now();
   const ref: QuoteReference = {
@@ -266,20 +278,43 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
     testMode,
     route,
     createsSliceUsdcAccount,
+    solRequirement,
     simulation: { unitsConsumed: built.unitsConsumed },
   };
 }
 
-async function assertBalance(payer: PublicKey, input: InputToken, needRaw: bigint) {
+const fmtUi = (input: InputToken, raw: bigint) =>
+  rawToUi(raw, input.uiMultiplier, input.decimals).toLocaleString("en-US", { maximumFractionDigits: 9 });
+
+/** The payer holds at least the amount it pays (SOL fees are checked once the transaction exists). */
+async function assertTokenBalance(payer: PublicKey, input: InputToken, needRaw: bigint) {
   const have = await payerBalanceRaw(payer, input);
-  const need = input.isSol ? needRaw + SOL_RESERVE_LAMPORTS : needRaw;
-  if (have < need) {
-    const fmt = (raw: bigint) => rawToUi(raw, input.uiMultiplier, input.decimals).toLocaleString("en-US", { maximumFractionDigits: 6 });
+  if (have < needRaw) {
     throw new PaymentError(
       "insufficient_balance",
-      `Not enough ${input.symbol}: this payment needs ${fmt(need)}${input.isSol ? " including network fees" : ""}, your wallet has ${fmt(have)}.`,
+      `Not enough ${input.symbol}: this payment needs ${fmtUi(input, needRaw)}, your wallet has ${fmtUi(input, have)}.`,
     );
   }
+}
+
+/** SOL balance >= amount + requirement when paying with SOL, else >= requirement. */
+async function assertSolRequirement(payer: PublicKey, input: InputToken, payRaw: bigint, requirement: Requirement) {
+  const solLamports = BigInt(await rpc().getBalance(payer, "confirmed"));
+  const result = affordability({
+    payWithSol: input.isSol,
+    balanceRaw: input.isSol ? solLamports : payRaw,
+    amountRaw: payRaw,
+    solLamports,
+    requirementLamports: requirement.total,
+  });
+  if (result.ok) return;
+  const sol = (lamports: number | bigint) => lamportsToSol(lamports).toLocaleString("en-US", { maximumFractionDigits: 9 });
+  throw new PaymentError(
+    "insufficient_balance",
+    input.isSol
+      ? `Not enough SOL: this payment needs ${sol(payRaw)} SOL plus ${sol(requirement.total)} SOL for network fees and account rent, your wallet has ${sol(solLamports)} SOL.`
+      : `Not enough SOL for network fees: this payment needs ${sol(requirement.total)} SOL, your wallet has ${sol(solLamports)} SOL.`,
+  );
 }
 
 async function simulateOrExplain(run: () => Promise<BuiltTransaction>): Promise<BuiltTransaction> {
@@ -319,7 +354,7 @@ export class InvalidReferenceError extends Error {}
 export async function verifyPayment(signature: string, referenceToken: string): Promise<VerifyResponse> {
   const ref = readReference(referenceToken);
   if (!ref) throw new InvalidReferenceError("The payment reference is invalid.");
-  // A test-mode quote (0.10 USD) must never count as a real payment, and quotes from another
+  // A test-mode quote (TEST_PRICE_USD) must never count as a real payment, and quotes from another
   // deployment (for example a preview sharing the signing secret) are not accepted here.
   if (ref.env !== deploymentEnv() || ref.testMode !== isTestMode()) {
     return fail(signature, "wrong_mode", "This payment quote was issued in a different mode or environment.");

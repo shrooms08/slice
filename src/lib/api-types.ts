@@ -1,5 +1,6 @@
 // Response shapes of Slice's own API routes. Shared by the routes and the screens.
 import type { CatalogueItem, Currency } from "@/lib/catalogue";
+import type { Requirement } from "@/lib/fee-requirement";
 
 /** A price in both currencies Slice sells in. */
 export type FiatPrice = { usd: number; eur: number };
@@ -48,6 +49,13 @@ export type WalletTokensResponse = {
   /** Tokens left out: worth under the minimum, no price, or past the limit. */
   omitted: { belowMinimum: number; unpriced: number; overLimit: number };
   minValueUsd: number;
+  /** The wallet's SOL balance in lamports, even when SOL itself is not listed. */
+  solLamports: number;
+  /**
+   * Estimated SOL (lamports) needed besides the amount paid, per payment route, for this wallet.
+   * /api/pay/prepare computes the exact value for the transaction it builds.
+   */
+  solRequirement: { sol: Requirement; usdc: Requirement; token: Requirement };
   pricedAt: string;
   priceSource: "CoinGecko";
 };
@@ -115,6 +123,8 @@ export type PrepareResponse = {
       };
   /** True when this transaction also creates Slice's USDC account (the payer funds its rent). */
   createsSliceUsdcAccount: boolean;
+  /** SOL (lamports) the payer needs besides the amount it pays, for this exact transaction. */
+  solRequirement: Requirement;
   simulation: { unitsConsumed: number };
 };
 

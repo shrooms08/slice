@@ -57,7 +57,7 @@ export async function getMintInfo(mints: readonly string[]): Promise<Map<string,
   return out;
 }
 
-export type WalletBalances = { sol: number; tokens: TokenBalance[] };
+export type WalletBalances = { sol: number; lamports: number; tokens: TokenBalance[] };
 
 let connection: Connection | null = null;
 export function rpc(): Connection {
@@ -110,5 +110,5 @@ export async function getWalletBalances(owner: PublicKey): Promise<WalletBalance
     const uiMultiplier = ui > 0 && rawWhole > 0 ? ui / rawWhole : 1;
     return { mint, program, decimals, uiMultiplier, balance: ui > 0 ? ui : rawWhole };
   });
-  return { sol: lamports / LAMPORTS_PER_SOL, tokens };
+  return { sol: lamports / LAMPORTS_PER_SOL, lamports, tokens };
 }

@@ -46,7 +46,8 @@ export function PayWithList({ rows, suggested, selected, onSelect, disabled }: P
                 <span className="font-mono">
                   {formatTokenAmount(r.cost)} {r.symbol}
                 </span>
-                {!r.affordable && <span className="text-xs">Not enough balance</span>}
+                {r.shortfall === "balance" && <span className="text-xs">Not enough balance</span>}
+                {r.shortfall === "sol_fees" && <span className="text-xs">Not enough SOL for network fees</span>}
               </span>
             </label>
           </li>

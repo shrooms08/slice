@@ -11,6 +11,7 @@ import {
   type TokenInfo,
 } from "@/lib/server/coingecko";
 import { getWalletBalances } from "@/lib/server/solana-balances";
+import { estimateRequirements } from "@/lib/server/fee-requirement";
 import { json, jsonError, parseSolanaAddress, upstreamError } from "@/lib/server/api";
 import { shortenAddress } from "@/lib/format";
 
@@ -41,8 +42,9 @@ export async function GET(request: NextRequest) {
   const address = owner.toBase58();
 
   let balances;
+  let solRequirement;
   try {
-    balances = await getWalletBalances(owner);
+    [balances, solRequirement] = await Promise.all([getWalletBalances(owner), estimateRequirements(owner)]);
   } catch (e) {
     console.error("[wallet-tokens] RPC failed:", e instanceof Error ? e.message : e);
     return jsonError(502, "rpc_unavailable", "Could not read the wallet's balances from Solana. Try again shortly.");
@@ -132,6 +134,8 @@ export async function GET(request: NextRequest) {
         overLimit: worthEnough.length - tokens.length,
       },
       minValueUsd: MIN_VALUE_USD,
+      solLamports: balances.lamports,
+      solRequirement,
       pricedAt: new Date(oldest).toISOString(),
       priceSource: "CoinGecko",
     };

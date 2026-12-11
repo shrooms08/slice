@@ -105,7 +105,7 @@ function ConnectedCheckout({ address, item, packageValue, charge, payment: { sta
   } else if (tokens.data.tokens.length === 0) {
     body = <p>No tokens worth at least {formatMoney(tokens.data.minValueUsd, "USD")} with a known price in this wallet.</p>;
   } else {
-    const { rows, suggested } = buildRows(tokens.data.tokens, charge);
+    const { rows, suggested } = buildRows(tokens.data, charge);
     selectedRow = rows.find((r) => r.key === chosen && r.affordable) ?? rows.find((r) => r.key === suggested) ?? null;
     body = (
       <PayWithList

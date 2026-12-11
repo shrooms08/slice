@@ -19,15 +19,6 @@ export function tokenAmountFor(cardValue: number, tokenPrice: number, decimals: 
   return Math.ceil(raw * factor - 1e-9) / factor;
 }
 
-/** SOL kept back for network fees and account rent when deciding if native SOL can pay. */
-export const SOL_FEE_RESERVE = 0.01;
-
-/** Whether a balance covers a quoted amount. Native SOL must also leave the fee reserve. */
-export function canAfford(balance: number, amount: number, native: boolean): boolean {
-  if (!Number.isFinite(amount)) return false;
-  return balance - (native ? SOL_FEE_RESERVE : 0) >= amount;
-}
-
 /** Cashback value in the card's currency, rounded to cents. */
 export function cashbackValue(cardValue: number): number {
   return Math.round(cardValue * CASHBACK_RATE * 100) / 100;
