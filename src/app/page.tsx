@@ -1,18 +1,24 @@
-import { Suspense } from "react";
-import { WalletPanel } from "@/components/wallet/WalletPanel";
+import { CATALOGUE } from "@/lib/catalogue";
+import { FeaturedCard } from "@/components/shop/FeaturedCard";
+import { ItemCard } from "@/components/shop/ItemCard";
 
-export default function Home() {
+// Shop: the featured item as a large card, then the rest as smaller cards.
+export default function ShopPage() {
+  const featured = CATALOGUE.filter((item) => item.featured);
+  const others = CATALOGUE.filter((item) => !item.featured);
   return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-8 px-6 py-24 text-center">
-      <header className="flex flex-col gap-3">
-        <h1 className="text-5xl font-semibold tracking-tight">Slice</h1>
-        <p className="max-w-md text-lg text-foreground/70">
-          Buy what you love with any token. Get a slice of the company behind it.
-        </p>
-      </header>
-      <Suspense fallback={<div className="h-12" aria-hidden />}>
-        <WalletPanel />
-      </Suspense>
+    <main className="shop mx-auto flex w-full max-w-4xl flex-col gap-8 px-6 py-10">
+      {featured.map((item) => (
+        <FeaturedCard key={item.id} item={item} />
+      ))}
+      <section className="flex flex-col gap-4">
+        <h2 className="text-xl font-semibold">More gift cards</h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {others.map((item) => (
+            <ItemCard key={item.id} item={item} />
+          ))}
+        </div>
+      </section>
     </main>
   );
 }

@@ -1,0 +1,103 @@
+// The Slice catalogue. Plain data, no secrets: safe to import from server and client code.
+
+/** Cashback paid in the stock of the company behind the purchase, as a fraction of the card price. */
+export const CASHBACK_RATE = 0.05;
+
+export type Currency = "USD" | "EUR";
+
+export type CatalogueItem = {
+  /** URL-safe id, used in /checkout/[item] and the API. */
+  id: string;
+  /** Name shown in the shop. */
+  name: string;
+  /** What the buyer actually receives. */
+  cardLabel: string;
+  featured: boolean;
+  bitrefill: {
+    productId: string;
+    /** Face values Bitrefill sells, in `currency`. */
+    packages: readonly number[];
+    currency: Currency;
+  };
+  /** Optional marketing price shown in the shop instead of the package value. */
+  displayPrice?: number;
+  stock: {
+    company: string;
+    coingeckoId: string;
+    solanaMint: string;
+  };
+};
+
+export const CATALOGUE = [
+  {
+    id: "gta-6",
+    name: "GTA 6",
+    cardLabel: "Xbox gift card (US)",
+    featured: true,
+    bitrefill: { productId: "xbox-live-usa", packages: [80], currency: "USD" },
+    displayPrice: 79.99,
+    stock: {
+      company: "Take-Two",
+      coingeckoId: "take-two-interactive-software-backpack-securities",
+      solanaMint: "TTWofwAge91oFhZs7kpQdyrVRkmevgM88xijGvQFbKo",
+    },
+  },
+  {
+    id: "netflix",
+    name: "Netflix",
+    cardLabel: "Netflix gift card (Europe)",
+    featured: false,
+    bitrefill: { productId: "netflix-eu", packages: [25, 50], currency: "EUR" },
+    stock: {
+      company: "Netflix",
+      coingeckoId: "netflix-xstock",
+      solanaMint: "XsEH7wWfJJu2ZT3UCFeVfALnVA6CP5ur7Ee11KmzVpL",
+    },
+  },
+  {
+    id: "apple",
+    name: "Apple",
+    cardLabel: "Apple gift card (Germany)",
+    featured: false,
+    bitrefill: { productId: "itunes-germany", packages: [10, 20, 50], currency: "EUR" },
+    stock: {
+      company: "Apple",
+      coingeckoId: "apple-xstock",
+      solanaMint: "XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp",
+    },
+  },
+  {
+    id: "amazon",
+    name: "Amazon",
+    cardLabel: "Amazon.de gift card (Germany)",
+    featured: false,
+    bitrefill: { productId: "amazon_de-germany", packages: [5, 10, 20, 50], currency: "EUR" },
+    stock: {
+      company: "Amazon",
+      coingeckoId: "amazon-xstock",
+      solanaMint: "Xs3eBt7uRfJX8QUs4suhyU8p2M6DoUDrJyWBa8LLZsg",
+    },
+  },
+  {
+    id: "google-play",
+    name: "Google Play",
+    cardLabel: "Google Play gift card (Germany)",
+    featured: false,
+    bitrefill: { productId: "google-play-germany", packages: [1, 5, 10, 20], currency: "EUR" },
+    stock: {
+      company: "Alphabet",
+      coingeckoId: "alphabet-xstock",
+      solanaMint: "XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN",
+    },
+  },
+] as const satisfies readonly CatalogueItem[];
+
+export type ItemId = (typeof CATALOGUE)[number]["id"];
+
+export function findItem(id: string): CatalogueItem | undefined {
+  return CATALOGUE.find((item) => item.id === id);
+}
+
+export function isItemPackage(item: CatalogueItem, value: number): boolean {
+  return item.bitrefill.packages.includes(value);
+}
