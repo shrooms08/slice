@@ -1,6 +1,7 @@
 "use client";
 
 import { solscanTxUrl } from "@/lib/payment";
+import type { FulfilState } from "./useFulfil";
 import type { PaymentState } from "./usePayment";
 
 type Props = {
@@ -9,6 +10,8 @@ type Props = {
   payLabel: string;
   onPay: () => void;
   onRecheck: () => void;
+  fulfil: FulfilState;
+  onRetryFulfil: () => void;
 };
 
 function exactAmount(amount: number, decimals: number): string {
@@ -24,7 +27,7 @@ function SolscanLink({ signature }: { signature: string }) {
 }
 
 /** The Pay button and the payment's progress. Plain text states, one at a time. */
-export function PaymentPanel({ state, canPay, payLabel, onPay, onRecheck }: Props) {
+export function PaymentPanel({ state, canPay, payLabel, onPay, onRecheck, fulfil, onRetryFulfil }: Props) {
   const busy = state.step === "preparing" || state.step === "signing" || state.step === "confirming";
   const prep = "prep" in state ? state.prep : null;
 
@@ -48,7 +51,16 @@ export function PaymentPanel({ state, canPay, payLabel, onPay, onRecheck }: Prop
             You paid {exactAmount(state.prep.pay.amount, state.prep.pay.decimals)} {state.prep.pay.symbol}.{" "}
             <SolscanLink signature={state.signature} />
           </p>
-          <p>Your card arrives in the next phase</p>
+          {fulfil.step === "error" ? (
+            <div className="flex flex-col items-start gap-1" role="alert">
+              <p>{fulfil.message}</p>
+              <button type="button" onClick={onRetryFulfil} className="underline">
+                Try again
+              </button>
+            </div>
+          ) : (
+            <p className="payment-status">Getting your card</p>
+          )}
         </div>
       )}
 

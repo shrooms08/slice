@@ -51,3 +51,37 @@ export function quoteSigningSecret(): Buffer {
 export function jupiterApiKey(): string | null {
   return process.env.JUPITER_API_KEY?.trim() || null;
 }
+
+/** Upstash Redis (REST) settings from the Vercel/Upstash integration. */
+export function kvConfig(): { url: string; token: string } {
+  const url = process.env.KV_REST_API_URL?.trim();
+  const token = process.env.KV_REST_API_TOKEN?.trim();
+  if (!url) throw new MissingEnvError("KV_REST_API_URL");
+  if (!token) throw new MissingEnvError("KV_REST_API_TOKEN");
+  return { url, token };
+}
+
+/** AES-256-GCM key for gift codes at rest. Never log it. */
+export function orderEncryptionKey(): string {
+  const key = process.env.ORDER_ENCRYPTION_KEY?.trim();
+  if (!key) throw new MissingEnvError("ORDER_ENCRYPTION_KEY");
+  return key;
+}
+
+export function bitrefillApiKey(): string {
+  const key = process.env.BITREFILL_API_KEY?.trim();
+  if (!key) throw new MissingEnvError("BITREFILL_API_KEY");
+  return key;
+}
+
+/** The Slice wallet's secret (base58). Server-only; signs only Slice's own transactions. */
+export function sliceWalletSecret(): string {
+  const secret = process.env.SLICE_WALLET_SECRET?.trim();
+  if (!secret) throw new MissingEnvError("SLICE_WALLET_SECRET");
+  return secret;
+}
+
+/** Safety switch for real (non-test) gift card purchases paid in USDC from the Slice wallet. */
+export function allowRealPurchases(): boolean {
+  return process.env.ALLOW_REAL_PURCHASES?.trim().toLowerCase() === "true";
+}

@@ -369,7 +369,11 @@ export class InvalidReferenceError extends Error {}
  * Checks a payment against its signed reference by reading the chain. The quote's 60 second
  * expiry is not applied here: a transaction that landed and paid in full is paid.
  */
-export async function verifyPayment(signature: string, referenceToken: string): Promise<VerifyResponse> {
+export async function verifyPayment(
+  signature: string,
+  referenceToken: string,
+  commitment: "confirmed" | "finalized" = "confirmed",
+): Promise<VerifyResponse> {
   const ref = readReference(referenceToken);
   if (!ref) throw new InvalidReferenceError("The payment reference is invalid.");
   // A test-mode quote (TEST_PRICE_USD) must never count as a real payment, and quotes from another
@@ -387,10 +391,10 @@ export async function verifyPayment(signature: string, referenceToken: string): 
 
   // Read the block height BEFORE looking the signature up, so "never landed" is only concluded
   // when the blockhash had already expired at the time of the lookup.
-  const blockHeightBeforeLookup = await rpc().getBlockHeight("confirmed");
+  const blockHeightBeforeLookup = await rpc().getBlockHeight(commitment);
   let tx;
   try {
-    tx = await rpc().getParsedTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+    tx = await rpc().getParsedTransaction(signature, { commitment, maxSupportedTransactionVersion: 0 });
   } catch (e) {
     // Slice only ever builds v0 transactions, so a newer version cannot be one of its payments.
     if (/Transaction version \(\d+\) is not supported/i.test(e instanceof Error ? e.message : String(e))) {

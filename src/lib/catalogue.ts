@@ -25,6 +25,8 @@ export type CatalogueItem = {
   checkoutNote?: string;
   stock: {
     company: string;
+    /** Token symbol, as in the mint's metadata. */
+    symbol: string;
     coingeckoId: string;
     solanaMint: string;
   };
@@ -41,6 +43,7 @@ export const CATALOGUE = [
     checkoutNote: "GTA 6 is $79.99. You buy an $80 Xbox card.",
     stock: {
       company: "Take-Two",
+      symbol: "TTWO",
       coingeckoId: "take-two-interactive-software-backpack-securities",
       solanaMint: "TTWofwAge91oFhZs7kpQdyrVRkmevgM88xijGvQFbKo",
     },
@@ -53,6 +56,7 @@ export const CATALOGUE = [
     bitrefill: { productId: "netflix-eu", packages: [25, 50], currency: "EUR" },
     stock: {
       company: "Netflix",
+      symbol: "NFLXx",
       coingeckoId: "netflix-xstock",
       solanaMint: "XsEH7wWfJJu2ZT3UCFeVfALnVA6CP5ur7Ee11KmzVpL",
     },
@@ -65,6 +69,7 @@ export const CATALOGUE = [
     bitrefill: { productId: "itunes-germany", packages: [10, 20, 50], currency: "EUR" },
     stock: {
       company: "Apple",
+      symbol: "AAPLx",
       coingeckoId: "apple-xstock",
       solanaMint: "XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp",
     },
@@ -77,6 +82,7 @@ export const CATALOGUE = [
     bitrefill: { productId: "amazon_de-germany", packages: [5, 10, 20, 50], currency: "EUR" },
     stock: {
       company: "Amazon",
+      symbol: "AMZNx",
       coingeckoId: "amazon-xstock",
       solanaMint: "Xs3eBt7uRfJX8QUs4suhyU8p2M6DoUDrJyWBa8LLZsg",
     },
@@ -89,6 +95,7 @@ export const CATALOGUE = [
     bitrefill: { productId: "google-play-germany", packages: [1, 5, 10, 20], currency: "EUR" },
     stock: {
       company: "Alphabet",
+      symbol: "GOOGLx",
       coingeckoId: "alphabet-xstock",
       solanaMint: "XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN",
     },

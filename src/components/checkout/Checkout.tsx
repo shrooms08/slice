@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState, type ReactNode } from "react";
+import { use, useEffect, useState, type ReactNode } from "react";
 import { browser } from "react-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
 import type { CatalogueItem } from "@/lib/catalogue";
@@ -11,6 +11,7 @@ import { PackagePicker } from "./PackagePicker";
 import { PayWithList } from "./PayWithList";
 import { PaymentPanel } from "./PaymentPanel";
 import { buildRows, type Charge } from "./rows";
+import { useFulfil } from "./useFulfil";
 import { isPaymentLocked, usePayment } from "./usePayment";
 import { useWalletTokens } from "./useWalletTokens";
 
@@ -29,6 +30,13 @@ export function Checkout({ item, testPriceUsd }: Props) {
   const charge: Charge = testPriceUsd != null ? { value: testPriceUsd, currency: "USD" } : { value: packageValue, currency };
   const payment = usePayment();
   const locked = isPaymentLocked(payment.state);
+  const order = useFulfil();
+  const paid = payment.state.step === "paid" ? payment.state : null;
+  const { fulfil } = order;
+  // Payment received: create the order and move to its page.
+  useEffect(() => {
+    if (paid) void fulfil({ signature: paid.signature, reference: paid.prep.reference });
+  }, [paid, fulfil]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -42,6 +50,15 @@ export function Checkout({ item, testPriceUsd }: Props) {
         }}
         disabled={locked}
       />
+
+      {!paid && order.state.step === "working" && (
+        <p className="resume-order">Getting your card for your earlier payment...</p>
+      )}
+      {!paid && order.state.step === "error" && (
+        <p className="resume-order" role="alert">
+          {order.state.message}
+        </p>
+      )}
 
       <div className="price-summary flex flex-col gap-1">
         <p>List price: {formatMoney(packageValue, currency, { cents: true })}</p>
@@ -58,6 +75,8 @@ export function Checkout({ item, testPriceUsd }: Props) {
           packageValue={packageValue}
           charge={charge}
           payment={payment}
+          fulfil={order.state}
+          onRetryFulfil={() => paid && fulfil({ signature: paid.signature, reference: paid.prep.reference })}
         />
       ) : (
         <section className="flex flex-col gap-3">
@@ -82,9 +101,19 @@ type ConnectedProps = {
   packageValue: number;
   charge: Charge;
   payment: ReturnType<typeof usePayment>;
+  fulfil: ReturnType<typeof useFulfil>["state"];
+  onRetryFulfil: () => void;
 };
 
-function ConnectedCheckout({ address, item, packageValue, charge, payment: { state: payment, pay, recheck, reset } }: ConnectedProps) {
+function ConnectedCheckout({
+  address,
+  item,
+  packageValue,
+  charge,
+  payment: { state: payment, pay, recheck, reset },
+  fulfil,
+  onRetryFulfil,
+}: ConnectedProps) {
   const { state: tokens, retry } = useWalletTokens(address);
   const [chosen, setChosen] = useState<string | null>(null);
   const locked = isPaymentLocked(payment);
@@ -133,6 +162,8 @@ function ConnectedCheckout({ address, item, packageValue, charge, payment: { sta
         payLabel={selectedRow ? `Pay with ${selectedRow.symbol}` : "Choose a token"}
         onPay={() => selectedRow && pay({ item: item.id, package: packageValue, mint: selectedRow.mint })}
         onRecheck={recheck}
+        fulfil={fulfil}
+        onRetryFulfil={onRetryFulfil}
       />
     </>
   );

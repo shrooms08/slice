@@ -1,0 +1,44 @@
+#!/usr/bin/env node
+// Checks that every expected setting is present and non-empty in .env. Prints names only,
+// never values. Exit code 1 when anything required is missing.
+//   node scripts/check-env.mjs
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const REQUIRED = [
+  "BITREFILL_API_KEY",
+  "COINGECKO_API_KEY",
+  "NEXT_PUBLIC_SOLANA_RPC_URL",
+  "TEST_MODE",
+  "SLICE_WALLET_SECRET",
+  "SLICE_WALLET_ADDRESS",
+  "QUOTE_SIGNING_SECRET",
+  "ORDER_ENCRYPTION_KEY",
+  "KV_REST_API_URL",
+  "KV_REST_API_TOKEN",
+];
+const OPTIONAL = ["JUPITER_API_KEY", "ALLOW_REAL_PURCHASES", "KV_REST_API_READ_ONLY_TOKEN", "KV_URL", "REDIS_URL"];
+
+let text = "";
+try {
+  text = readFileSync(join(root, ".env"), "utf8");
+} catch {
+  console.error("No .env file found.");
+  process.exit(1);
+}
+const present = new Set();
+for (const raw of text.split(/\r?\n/)) {
+  const line = raw.trim();
+  if (!line || line.startsWith("#") || !line.includes("=")) continue;
+  const name = line.slice(0, line.indexOf("=")).trim();
+  const value = line.slice(line.indexOf("=") + 1).trim().replace(/^["']|["']$/g, "");
+  if (value) present.add(name);
+}
+const missing = REQUIRED.filter((n) => !present.has(n));
+console.log(`Required: ${REQUIRED.length - missing.length}/${REQUIRED.length} present.`);
+if (missing.length) console.log(`MISSING: ${missing.join(", ")}`);
+const optionalMissing = OPTIONAL.filter((n) => !present.has(n));
+if (optionalMissing.length) console.log(`Optional, not set: ${optionalMissing.join(", ")}`);
+process.exit(missing.length ? 1 : 0);
