@@ -1,8 +1,10 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { SolanaProviders } from "@/components/providers/SolanaProviders";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { SiteHeader } from "@/components/layout/SiteHeader";
+import { TestModeBanner } from "@/components/layout/TestModeBanner";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -29,6 +31,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <SolanaProviders>
           <SiteHeader />
+          <Suspense fallback={null}>
+            <TestModeBanner />
+          </Suspense>
           <div className="flex flex-1 flex-col">{children}</div>
           <SiteFooter />
         </SolanaProviders>

@@ -77,3 +77,61 @@ export type QuoteResponse = {
   pricedAt: string;
   priceSource: "CoinGecko";
 };
+
+export type PrepareRequest = { item: string; package: number; mint: string; payer: string };
+
+export type PrepareResponse = {
+  /** Signed reference binding item, package, payer, mint, amounts and expiry. Pass it to /api/pay/verify. */
+  reference: string;
+  /** Sign and send before this time (ISO). */
+  expiresAt: string;
+  /** Unsigned v0 transaction, base64. The payer is the fee payer and the only signer. */
+  transaction: string;
+  blockhash: string;
+  lastValidBlockHeight: number;
+  pay: {
+    mint: string;
+    symbol: string;
+    decimals: number;
+    uiMultiplier: number;
+    /** What the wallet will show leaving, in UI units. */
+    amount: number;
+    /** The same amount in raw base units, as put in the transaction. */
+    amountRaw: string;
+  };
+  usdcDue: { amount: number; amountRaw: string };
+  listPrice: { value: number; currency: Currency };
+  testMode: boolean;
+  route:
+    | { kind: "transfer" }
+    | {
+        kind: "jupiter";
+        /** Smallest USDC amount the swap can deliver; the swap fails onchain below this. */
+        minUsdcOutRaw: string;
+        expectedUsdcOutRaw: string;
+        slippageBps: number;
+        priceImpactPct: number;
+        venues: string[];
+      };
+  /** True when this transaction also creates Slice's USDC account (the payer funds its rent). */
+  createsSliceUsdcAccount: boolean;
+  simulation: { unitsConsumed: number };
+};
+
+export type VerifyRequest = { signature: string; reference: string };
+
+export type VerifyReason =
+  | "not_found"
+  | "transaction_failed"
+  | "quote_expired"
+  | "payer_mismatch"
+  | "reference_mismatch"
+  | "payment_short"
+  /** Quote from another environment, or from test mode when the server is live (or the reverse). */
+  | "wrong_mode"
+  /** Slice was paid in full, but after the quote expired. Do not pay again: needs support. */
+  | "late_payment";
+
+export type VerifyResponse =
+  | { paid: true; signature: string; usdcReceivedRaw: string; usdcDueRaw: string; testMode: boolean }
+  | { paid: false; signature: string; reason: VerifyReason; message: string };

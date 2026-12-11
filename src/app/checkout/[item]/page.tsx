@@ -1,7 +1,10 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CATALOGUE, findItem } from "@/lib/catalogue";
+import { connection } from "next/server";
+import { CATALOGUE, findItem, type CatalogueItem } from "@/lib/catalogue";
+import { TEST_PRICE_USD } from "@/lib/payment";
+import { isTestMode } from "@/lib/server/env";
 import { Checkout } from "@/components/checkout/Checkout";
 
 export function generateStaticParams() {
@@ -21,10 +24,17 @@ export default async function CheckoutPage({ params }: PageProps<"/checkout/[ite
       <header className="flex flex-col gap-1">
         <h1 className="text-3xl font-semibold">{item.name}</h1>
         <p className="text-foreground/60">{item.cardLabel}</p>
+        {item.checkoutNote && <p className="checkout-note">{item.checkoutNote}</p>}
       </header>
       <Suspense fallback={<p className="text-foreground/60">Loading checkout...</p>}>
-        <Checkout item={item} />
+        <CheckoutWithMode item={item} />
       </Suspense>
     </main>
   );
+}
+
+// TEST_MODE is read per request so the checkout always shows what the server will charge.
+async function CheckoutWithMode({ item }: { item: CatalogueItem }) {
+  await connection();
+  return <Checkout item={item} testPriceUsd={isTestMode() ? TEST_PRICE_USD : null} />;
 }

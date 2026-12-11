@@ -60,7 +60,7 @@ export async function getMintInfo(mints: readonly string[]): Promise<Map<string,
 export type WalletBalances = { sol: number; tokens: TokenBalance[] };
 
 let connection: Connection | null = null;
-function rpc(): Connection {
+export function rpc(): Connection {
   return (connection ??= new Connection(SOLANA_RPC_URL, "confirmed"));
 }
 

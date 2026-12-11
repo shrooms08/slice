@@ -8,11 +8,12 @@ type Props = {
   currency: Currency;
   value: number;
   onChange: (value: number) => void;
+  disabled?: boolean;
 };
 
-export function PackagePicker({ packages, currency, value, onChange }: Props) {
+export function PackagePicker({ packages, currency, value, onChange, disabled = false }: Props) {
   return (
-    <fieldset className="package-picker flex flex-col gap-2">
+    <fieldset className="package-picker flex flex-col gap-2" disabled={disabled}>
       <legend className="mb-2 text-lg font-semibold">Choose an amount</legend>
       <div className="flex flex-wrap gap-2">
         {packages.map((p) => (

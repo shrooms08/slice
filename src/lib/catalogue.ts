@@ -21,6 +21,8 @@ export type CatalogueItem = {
   };
   /** Optional marketing price shown in the shop instead of the package value. */
   displayPrice?: number;
+  /** Optional line shown on checkout, e.g. to explain the display price. */
+  checkoutNote?: string;
   stock: {
     company: string;
     coingeckoId: string;
@@ -36,6 +38,7 @@ export const CATALOGUE = [
     featured: true,
     bitrefill: { productId: "xbox-live-usa", packages: [80], currency: "USD" },
     displayPrice: 79.99,
+    checkoutNote: "GTA 6 is $79.99. You buy an $80 Xbox card.",
     stock: {
       company: "Take-Two",
       coingeckoId: "take-two-interactive-software-backpack-securities",
