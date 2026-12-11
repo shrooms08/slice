@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { affordability, priorityFeeLamports, solRequirement } from "./fee-requirement.ts";
+import {
+  affordability,
+  cappedComputeUnitPrice,
+  PRIORITY_FEE_CAP_LAMPORTS,
+  priorityFeeLamports,
+  solRequirement,
+} from "./fee-requirement.ts";
 
 // Fixtures: mainnet RPC answers to getMinimumBalanceForRentExemption on 2026-12-11, for 0 bytes
 // and a 165-byte token account. The app fetches these from RPC; they are only test inputs here.
@@ -60,4 +66,18 @@ test("token payment needs the token amount and SOL for fees, reported separately
   assert.deepEqual(affordability({ ...base, balanceRaw: 50_000n, solLamports: 4_000_000n }), { ok: true });
   assert.deepEqual(affordability({ ...base, balanceRaw: 10_000n, solLamports: 4_000_000n }), { ok: false, reason: "balance" });
   assert.deepEqual(affordability({ ...base, balanceRaw: 50_000n, solLamports: 1_000_000n }), { ok: false, reason: "sol_fees" });
+});
+
+test("priority price: highest suggestion, floor when the network suggests nothing", () => {
+  assert.equal(cappedComputeUnitPrice([2_000, 100_000, 0], 130_000), 100_000);
+  assert.equal(cappedComputeUnitPrice([0, 0], 130_000), 10_000);
+  assert.equal(cappedComputeUnitPrice([], 130_000), 10_000);
+});
+
+test("priority fee is capped at 0.0001 SOL for any compute limit", () => {
+  for (const limit of [30_000, 130_000, 400_000, 1_400_000]) {
+    const price = cappedComputeUnitPrice([13_500_000], limit); // a "very high" market
+    assert.ok(priorityFeeLamports(limit, price) <= PRIORITY_FEE_CAP_LAMPORTS, `limit ${limit}`);
+  }
+  assert.equal(cappedComputeUnitPrice([13_500_000], 130_000), 769_230);
 });

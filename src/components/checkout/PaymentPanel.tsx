@@ -37,6 +37,7 @@ export function PaymentPanel({ state, canPay, payLabel, onPay, onRecheck }: Prop
       )}
 
       {state.step === "preparing" && <p className="payment-status">Getting final price</p>}
+      {state.step === "signing" && state.note && <p className="payment-note">{state.note}</p>}
       {state.step === "signing" && <p className="payment-status">Approve the payment in your wallet</p>}
       {state.step === "confirming" && <p className="payment-status">Confirming payment</p>}
 

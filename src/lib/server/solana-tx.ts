@@ -9,6 +9,7 @@ import {
   TransactionMessage,
   VersionedTransaction,
 } from "@solana/web3.js";
+import { cappedComputeUnitPrice, priorityFeeLamports } from "@/lib/fee-requirement";
 import type { JupiterInstruction } from "@/lib/server/jupiter";
 import { rpc, TOKEN_PROGRAM_ID } from "@/lib/server/solana-balances";
 
@@ -131,28 +132,59 @@ export type BuiltTransaction = {
   blockhash: string;
   lastValidBlockHeight: number;
   unitsConsumed: number;
+  computeUnitLimit: number;
+  /** Compute unit price set on the transaction, micro-lamports. */
+  computeUnitPrice: number;
+  /** computeUnitLimit * computeUnitPrice, in lamports: at most PRIORITY_FEE_CAP_LAMPORTS. */
+  priorityFeeLamports: number;
   bytes: number;
 };
 
+/** Writable accounts of a set of instructions: what a priority fee competes for. */
+export function writableAccounts(instructions: TransactionInstruction[]): PublicKey[] {
+  const seen = new Map<string, PublicKey>();
+  for (const ix of instructions) for (const k of ix.keys) if (k.isWritable) seen.set(k.pubkey.toBase58(), k.pubkey);
+  return [...seen.values()];
+}
+
+/** 90th percentile of recent per-slot priority fees for these accounts, from RPC. */
+export async function recentPriorityFee(accounts: PublicKey[]): Promise<number> {
+  try {
+    const fees = await rpc().getRecentPrioritizationFees({ lockedWritableAccounts: accounts.slice(0, 128) });
+    const values = fees.map((f) => f.prioritizationFee).sort((a, b) => a - b);
+    return values.length ? values[Math.min(values.length - 1, Math.floor(values.length * 0.9))] : 0;
+  } catch {
+    return 0;
+  }
+}
+
+// Placeholder blockhash for the simulation probe: simulation replaces it with a recent one.
+const PROBE_BLOCKHASH = "11111111111111111111111111111111";
+
 /**
  * Builds an unsigned v0 transaction, simulates it (no signature needed) to size the compute
- * limit, and rebuilds it with that limit. Throws SimulationError if the simulation fails, so a
- * transaction that would fail is never handed to the user.
+ * limit, then builds the final transaction with that limit, a priority fee from current network
+ * conditions (capped at PRIORITY_FEE_CAP_LAMPORTS in total), and a blockhash fetched last, right
+ * before it is returned, so it is as fresh as possible when the user signs. Throws SimulationError
+ * if the simulation fails, so a transaction that would fail is never handed to the user.
  */
 export async function buildAndSimulate(opts: {
   feePayer: PublicKey;
   instructions: TransactionInstruction[];
-  /** Compute unit price instructions go first, after the limit. */
-  computeBudget: TransactionInstruction[];
+  /** Compute unit prices suggested for this transaction (Jupiter, RPC), micro-lamports. */
+  priceSuggestions: number[];
   alts?: AddressLookupTableAccount[];
 }): Promise<BuiltTransaction> {
   const alts = opts.alts ?? [];
-  const { blockhash, lastValidBlockHeight } = await rpc().getLatestBlockhash("confirmed");
-
+  const probePrice = cappedComputeUnitPrice(opts.priceSuggestions, CU_LIMIT_MAX);
   const probe = compile(
     opts.feePayer,
-    blockhash,
-    [ComputeBudgetProgram.setComputeUnitLimit({ units: CU_LIMIT_MAX }), ...opts.computeBudget, ...opts.instructions],
+    PROBE_BLOCKHASH,
+    [
+      ComputeBudgetProgram.setComputeUnitLimit({ units: CU_LIMIT_MAX }),
+      ComputeBudgetProgram.setComputeUnitPrice({ microLamports: probePrice }),
+      ...opts.instructions,
+    ],
     alts,
   );
   const sim = await rpc().simulateTransaction(probe, { sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed" });
@@ -169,13 +201,29 @@ export async function buildAndSimulate(opts: {
     throw new SimulationError("The payment transaction failed in simulation.", "simulation_failed", logs);
   }
   const unitsConsumed = sim.value.unitsConsumed ?? 0;
-  const limit = unitsConsumed ? Math.min(Math.ceil(unitsConsumed * 1.2) + 1_000, CU_LIMIT_MAX) : CU_LIMIT_MAX;
+  const computeUnitLimit = unitsConsumed ? Math.min(Math.ceil(unitsConsumed * 1.2) + 1_000, CU_LIMIT_MAX) : CU_LIMIT_MAX;
+  const computeUnitPrice = cappedComputeUnitPrice(opts.priceSuggestions, computeUnitLimit);
 
+  // Fetched last, so the user signs the freshest possible blockhash.
+  const { blockhash, lastValidBlockHeight } = await rpc().getLatestBlockhash("confirmed");
   const transaction = compile(
     opts.feePayer,
     blockhash,
-    [ComputeBudgetProgram.setComputeUnitLimit({ units: limit }), ...opts.computeBudget, ...opts.instructions],
+    [
+      ComputeBudgetProgram.setComputeUnitLimit({ units: computeUnitLimit }),
+      ComputeBudgetProgram.setComputeUnitPrice({ microLamports: computeUnitPrice }),
+      ...opts.instructions,
+    ],
     alts,
   );
-  return { transaction, blockhash, lastValidBlockHeight, unitsConsumed, bytes: transaction.serialize().length };
+  return {
+    transaction,
+    blockhash,
+    lastValidBlockHeight,
+    unitsConsumed,
+    computeUnitLimit,
+    computeUnitPrice,
+    priorityFeeLamports: priorityFeeLamports(computeUnitLimit, computeUnitPrice),
+    bytes: transaction.serialize().length,
+  };
 }

@@ -8,7 +8,7 @@ import {
   TransactionMessage,
   type VersionedTransaction,
 } from "@solana/web3.js";
-import { solRequirement, type Requirement } from "@/lib/fee-requirement";
+import { PRIORITY_FEE_CAP_LAMPORTS, solRequirement, type Requirement } from "@/lib/fee-requirement";
 import { USDC_MINT } from "@/lib/payment";
 import { WRAPPED_SOL_MINT } from "@/lib/server/coingecko";
 import { sliceWalletAddress } from "@/lib/server/env";
@@ -24,13 +24,10 @@ const TOKEN_ACCOUNT_SIZE = 165;
  */
 const TOKEN_2022_ACCOUNT_SIZE_UPPER = 300;
 
-/** Compute budget Slice sets on the plain USDC transfer (see pay.ts). */
-export const TRANSFER_CU_PRICE = 50_000;
-
-// Used only for the checkout list, before a transaction exists. Prepare computes the exact value.
-const ESTIMATE_SWAP_CU_LIMIT = 400_000;
-const ESTIMATE_SWAP_CU_PRICE = 10_000;
-const ESTIMATE_TRANSFER_CU_LIMIT = 40_000;
+// The checkout list estimate assumes the worst-case priority fee, the full cap: one million
+// compute units at PRIORITY_FEE_CAP_LAMPORTS micro-lamports each is exactly the cap in lamports.
+// Prepare computes the exact fee for the transaction it builds.
+const ESTIMATE_PRIORITY = { computeUnitLimit: 1_000_000, microLamportsPerComputeUnit: PRIORITY_FEE_CAP_LAMPORTS };
 
 /** Rent-exempt minimum for an account of this size, from RPC. Cached: rent rarely changes. */
 export function rentExemptMinimum(size: number): Promise<number> {
@@ -127,16 +124,10 @@ export async function estimateRequirements(payer: PublicKey): Promise<WalletRequ
   const ifMissing = (info: unknown) => (info ? [] : [tokenRent]);
   const sliceRent = ifMissing(sliceUsdcInfo);
   const swapRents = [...sliceRent, ...ifMissing(payerUsdcInfo)];
-  const swap = { signatures: 1, computeUnitLimit: ESTIMATE_SWAP_CU_LIMIT, microLamportsPerComputeUnit: ESTIMATE_SWAP_CU_PRICE, payerRentExemptMinimum };
+  const swap = { signatures: 1, ...ESTIMATE_PRIORITY, payerRentExemptMinimum };
   return {
     sol: solRequirement({ ...swap, createdAccountRents: [...swapRents, ...ifMissing(payerWsolInfo)] }),
     token: solRequirement({ ...swap, createdAccountRents: swapRents }),
-    usdc: solRequirement({
-      signatures: 1,
-      computeUnitLimit: ESTIMATE_TRANSFER_CU_LIMIT,
-      microLamportsPerComputeUnit: TRANSFER_CU_PRICE,
-      createdAccountRents: sliceRent,
-      payerRentExemptMinimum,
-    }),
+    usdc: solRequirement({ signatures: 1, ...ESTIMATE_PRIORITY, createdAccountRents: sliceRent, payerRentExemptMinimum }),
   };
 }

@@ -125,22 +125,24 @@ export type PrepareResponse = {
   createsSliceUsdcAccount: boolean;
   /** SOL (lamports) the payer needs besides the amount it pays, for this exact transaction. */
   solRequirement: Requirement;
+  /** Priority fee the transaction carries (capped at 0.0001 SOL); included in solRequirement. */
+  priorityFee: { microLamportsPerComputeUnit: number; computeUnitLimit: number; lamports: number };
   simulation: { unitsConsumed: number };
 };
 
 export type VerifyRequest = { signature: string; reference: string };
 
 export type VerifyReason =
+  /** Not on chain yet, and it can still land: keep waiting. */
   | "not_found"
+  /** Its blockhash expired and the network has no record of it: nothing was paid. */
+  | "never_landed"
   | "transaction_failed"
-  | "quote_expired"
   | "payer_mismatch"
   | "reference_mismatch"
   | "payment_short"
   /** Quote from another environment, or from test mode when the server is live (or the reverse). */
-  | "wrong_mode"
-  /** Slice was paid in full, but after the quote expired. Do not pay again: needs support. */
-  | "late_payment";
+  | "wrong_mode";
 
 export type VerifyResponse =
   | { paid: true; signature: string; usdcReceivedRaw: string; usdcDueRaw: string; testMode: boolean }

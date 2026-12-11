@@ -39,9 +39,7 @@ export function newReferenceId(): string {
 }
 
 /** The memo written into the payment transaction for a reference id. */
-export function memoFor(id: string): string {
-  return `slice:${id}`;
-}
+export { memoFor } from "@/lib/payment-verdict";
 
 export function signReference(ref: QuoteReference): string {
   const payloadPart = b64url(Buffer.from(JSON.stringify(ref), "utf8"));

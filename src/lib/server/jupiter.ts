@@ -87,6 +87,8 @@ export async function jupiterBuild(p: BuildParams): Promise<JupiterBuild> {
     destinationTokenAccount: p.destinationTokenAccount,
     maxBytes: String(p.maxBytes),
     wrapAndUnwrapSol: "true",
+    // Jupiter's priority fee recommendation at its highest named level (75th percentile).
+    computeUnitPricePercentile: "veryHigh",
   });
   const key = jupiterApiKey();
   return paced(async () => {
@@ -120,4 +122,13 @@ export async function jupiterBuild(p: BuildParams): Promise<JupiterBuild> {
     }
     return build;
   });
+}
+
+/** The compute unit price (micro-lamports) Jupiter recommends in a /build response, or 0. */
+export function recommendedComputeUnitPrice(build: JupiterBuild): number {
+  for (const ix of build.computeBudgetInstructions ?? []) {
+    const data = Buffer.from(ix.data, "base64");
+    if (data[0] === 3 && data.length >= 9) return Number(data.readBigUInt64LE(1));
+  }
+  return 0;
 }

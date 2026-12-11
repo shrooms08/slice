@@ -3,11 +3,12 @@
 import "server-only";
 import {
   type AddressLookupTableAccount,
-  ComputeBudgetProgram,
   PublicKey,
   type TokenBalance,
   type TransactionInstruction,
+  VersionedTransaction,
 } from "@solana/web3.js";
+import { base58Encode } from "@/lib/base58";
 import type { PrepareResponse, VerifyReason, VerifyResponse } from "@/lib/api-types";
 import type { CatalogueItem } from "@/lib/catalogue";
 import { QUOTE_TTL_MS, TEST_PRICE_USD, USDC_DECIMALS, USDC_MINT } from "@/lib/payment";
@@ -15,9 +16,10 @@ import { rawToUi, uiToRaw, usdToUsdcRaw } from "@/lib/units";
 import { shortenAddress } from "@/lib/format";
 import { eurPerUsd, getCoinPrices, getOnchainPrices, getTokenInfo, SOL_COIN_ID, WRAPPED_SOL_MINT } from "@/lib/server/coingecko";
 import { isTestMode, sliceWalletAddress } from "@/lib/server/env";
-import { requirementForTransaction, TRANSFER_CU_PRICE } from "@/lib/server/fee-requirement";
+import { paymentVerdict } from "@/lib/payment-verdict";
+import { requirementForTransaction } from "@/lib/server/fee-requirement";
 import { affordability, lamportsToSol, type Requirement } from "@/lib/fee-requirement";
-import { JupiterError, jupiterBuild, type JupiterBuild } from "@/lib/server/jupiter";
+import { JupiterError, jupiterBuild, recommendedComputeUnitPrice, type JupiterBuild } from "@/lib/server/jupiter";
 import {
   deploymentEnv,
   memoFor,
@@ -37,7 +39,9 @@ import {
   MAX_TX_BYTES,
   MEMO_PROGRAM_ID,
   memoIx,
+  recentPriorityFee,
   SimulationError,
+  writableAccounts,
   transferCheckedIx,
   type BuiltTransaction,
 } from "@/lib/server/solana-tx";
@@ -51,8 +55,6 @@ const MAX_OVERPAY = 0.02;
 const MAX_SIZING_ATTEMPTS = 3;
 /** Leave room for Slice's own instructions (compute limit, account creation, memo). */
 const SWAP_MAX_BYTES = [900, 750];
-/** Validator clocks drift a little: tolerance on the block time check. */
-const BLOCK_TIME_GRACE_S = 15;
 
 export class PaymentError extends Error {
   constructor(
@@ -171,16 +173,14 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
     payRaw = usdcDueRaw;
     await assertTokenBalance(payer, input, payRaw);
     const payerUsdc = associatedTokenAddress(payer, usdcMint);
+    const instructions = [
+      ...createAta,
+      transferCheckedIx(payerUsdc, usdcMint, sliceUsdc, payer, usdcDueRaw, USDC_DECIMALS),
+      memo,
+    ];
+    const rpcFee = await recentPriorityFee(writableAccounts(instructions));
     built = await simulateOrExplain(() =>
-      buildAndSimulate({
-        feePayer: payer,
-        computeBudget: [ComputeBudgetProgram.setComputeUnitPrice({ microLamports: TRANSFER_CU_PRICE })],
-        instructions: [
-          ...createAta,
-          transferCheckedIx(payerUsdc, usdcMint, sliceUsdc, payer, usdcDueRaw, USDC_DECIMALS),
-          memo,
-        ],
-      }),
+      buildAndSimulate({ feePayer: payer, instructions, priceSuggestions: [rpcFee] }),
     );
     route = { kind: "transfer" };
   } else {
@@ -202,11 +202,14 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
         memo,
       ];
       try {
+        // Priority fee from current conditions: Jupiter's recommendation and recent RPC fees for
+        // the accounts this swap writes to. Jupiter's own compute budget instructions are replaced.
+        const rpcFee = await recentPriorityFee(writableAccounts(instructions));
         const b = await simulateOrExplain(() =>
           buildAndSimulate({
             feePayer: payer,
-            computeBudget: swap.computeBudgetInstructions.map(fromJupiter),
             instructions,
+            priceSuggestions: [recommendedComputeUnitPrice(swap), rpcFee],
             alts: swapAlts,
           }),
         );
@@ -240,6 +243,13 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
   // above already passed; this adds the payer's rent-exempt minimum and the safety margin.
   const solRequirement = await requirementForTransaction(built.transaction, alts, payer);
   await assertSolRequirement(payer, input, payRaw, solRequirement);
+
+  console.log(
+    `[pay/prepare] ref=${refId} payer=${shortenAddress(payer.toBase58())} pay=${payRaw} raw ${input.symbol} usdcDue=${usdcDueRaw} ` +
+      `route=${route.kind} blockhash=${built.blockhash.slice(0, 8)}… lastValidBlockHeight=${built.lastValidBlockHeight} ` +
+      `cu=${built.computeUnitLimit}@${built.computeUnitPrice}µL priorityFee=${built.priorityFeeLamports} lamports ` +
+      `solRequirement=${solRequirement.total} lamports`,
+  );
 
   const now = Date.now();
   const ref: QuoteReference = {
@@ -279,6 +289,11 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
     route,
     createsSliceUsdcAccount,
     solRequirement,
+    priorityFee: {
+      microLamportsPerComputeUnit: built.computeUnitPrice,
+      computeUnitLimit: built.computeUnitLimit,
+      lamports: built.priorityFeeLamports,
+    },
     simulation: { unitsConsumed: built.unitsConsumed },
   };
 }
@@ -350,7 +365,10 @@ const fail = (signature: string, reason: VerifyReason, message: string): VerifyR
 
 export class InvalidReferenceError extends Error {}
 
-/** Checks a confirmed transaction against a signed reference. Always reads the chain first. */
+/**
+ * Checks a payment against its signed reference by reading the chain. The quote's 60 second
+ * expiry is not applied here: a transaction that landed and paid in full is paid.
+ */
 export async function verifyPayment(signature: string, referenceToken: string): Promise<VerifyResponse> {
   const ref = readReference(referenceToken);
   if (!ref) throw new InvalidReferenceError("The payment reference is invalid.");
@@ -359,7 +377,17 @@ export async function verifyPayment(signature: string, referenceToken: string): 
   if (ref.env !== deploymentEnv() || ref.testMode !== isTestMode()) {
     return fail(signature, "wrong_mode", "This payment quote was issued in a different mode or environment.");
   }
+  const refFacts = {
+    id: ref.id,
+    payer: ref.payer,
+    usdcDueRaw: ref.usdcDueRaw,
+    testMode: ref.testMode,
+    lastValidBlockHeight: ref.lastValidBlockHeight,
+  };
 
+  // Read the block height BEFORE looking the signature up, so "never landed" is only concluded
+  // when the blockhash had already expired at the time of the lookup.
+  const blockHeightBeforeLookup = await rpc().getBlockHeight("confirmed");
   let tx;
   try {
     tx = await rpc().getParsedTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
@@ -370,51 +398,152 @@ export async function verifyPayment(signature: string, referenceToken: string): 
     }
     throw e;
   }
-  if (!tx) return fail(signature, "not_found", "The transaction is not confirmed yet.");
-  if (tx.meta?.err) return fail(signature, "transaction_failed", "The transaction failed onchain. Nothing was paid.");
 
-  const keys = tx.transaction.message.accountKeys;
-  const feePayer = keys[0];
-  if (!feePayer?.signer || feePayer.pubkey.toBase58() !== ref.payer) {
-    return fail(signature, "payer_mismatch", "This transaction was not paid by the wallet the quote was for.");
+  if (!tx) {
+    const { value } = await rpc().getSignatureStatuses([signature], { searchTransactionHistory: true });
+    const verdict = paymentVerdict(signature, refFacts, { landed: false, blockHeightBeforeLookup, statusFound: value[0] != null });
+    console.log(
+      `[pay/verify] ref=${ref.id} sig=${signature.slice(0, 12)}… not on chain (status ${value[0] ? "known" : "unknown"}, ` +
+        `height ${blockHeightBeforeLookup}/${ref.lastValidBlockHeight}) -> ${verdict.paid ? "paid" : verdict.reason}`,
+    );
+    return verdict;
   }
 
-  // Exactly one Slice memo, and it must be this quote's: one transaction cannot pay two quotes.
-  const sliceMemos = tx.transaction.message.instructions.filter(
-    (ix) =>
-      ix.programId.equals(MEMO_PROGRAM_ID) && "parsed" in ix && typeof ix.parsed === "string" && ix.parsed.startsWith("slice:"),
-  );
-  if (sliceMemos.length !== 1 || !("parsed" in sliceMemos[0]) || sliceMemos[0].parsed !== memoFor(ref.id)) {
-    return fail(signature, "reference_mismatch", "This transaction does not belong to this payment quote.");
-  }
-
-  // Slice's USDC received = post minus pre balance across Slice-owned USDC accounts.
   const slice = sliceWalletAddress();
   const sum = (balances: TokenBalance[] | null | undefined) =>
     (balances ?? [])
       .filter((b) => b.mint === USDC_MINT && b.owner === slice)
-      .reduce((s, b) => s + BigInt(b.uiTokenAmount.amount), 0n);
-  const received = sum(tx.meta?.postTokenBalances) - sum(tx.meta?.preTokenBalances);
-  const due = BigInt(ref.usdcDueRaw);
-  if (received < due) {
-    return fail(
-      signature,
-      "payment_short",
-      `Slice received ${(Number(received) / 1e6).toFixed(6)} USDC but ${(Number(due) / 1e6).toFixed(6)} USDC was due.`,
-    );
+      .reduce((total, b) => total + BigInt(b.uiTokenAmount.amount), 0n);
+  const feePayer = tx.transaction.message.accountKeys[0];
+  const sliceMemos = tx.transaction.message.instructions
+    .filter((ix) => ix.programId.equals(MEMO_PROGRAM_ID) && "parsed" in ix && typeof ix.parsed === "string")
+    .map((ix) => ("parsed" in ix ? String(ix.parsed) : ""))
+    .filter((memo) => memo.startsWith("slice:"));
+
+  const landedVerdict = paymentVerdict(signature, refFacts, {
+    landed: true,
+    tx: {
+      failed: tx.meta?.err != null,
+      feePayer: feePayer?.pubkey.toBase58() ?? "",
+      feePayerSigned: Boolean(feePayer?.signer),
+      sliceMemos,
+      sliceUsdcBefore: sum(tx.meta?.preTokenBalances),
+      sliceUsdcAfter: sum(tx.meta?.postTokenBalances),
+    },
+  });
+  console.log(
+    `[pay/verify] ref=${ref.id} sig=${signature.slice(0, 12)}… landed in slot ${tx.slot} -> ` +
+      (landedVerdict.paid ? `paid ${landedVerdict.usdcReceivedRaw} raw USDC` : landedVerdict.reason),
+  );
+  return landedVerdict;
+}
+
+// ---------- send ----------
+
+export type SendResult = {
+  signature: string;
+  /** "expired": the blockhash's last valid height has passed; the transaction can no longer land. */
+  status: "pending" | "confirmed" | "finalized" | "failed" | "expired";
+  blockHeight: number;
+  lastValidBlockHeight: number;
+};
+
+export class SendError extends Error {
+  constructor(
+    readonly code: "invalid_transaction" | "transaction_mismatch" | "quote_expired" | "stale_blockhash" | "send_rejected",
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "SendError";
+  }
+}
+
+/**
+ * A first send needs at least this many blocks of blockhash validity left to have a fair chance
+ * to land. Blocks come about every 220 ms, so a blockhash lives about 32 seconds: 45 blocks is
+ * about 10 seconds. With less, the client prepares a fresh transaction instead.
+ */
+const MIN_BLOCKS_LEFT_FOR_FIRST_SEND = 45;
+
+const rpcHost = () => {
+  try {
+    return new URL(rpc().rpcEndpoint).host; // host only: the URL's query can hold an API key
+  } catch {
+    return "?";
+  }
+};
+
+/**
+ * Broadcasts a transaction the payer's wallet signed, through the configured RPC. The first send
+ * runs preflight and is refused once the quote has expired (60 seconds): that window limits when
+ * a payment may be sent. Rebroadcasts of the same transaction skip preflight and are allowed until
+ * its blockhash expires. Never signs anything.
+ */
+export async function sendPayment(signedBase64: string, referenceToken: string, rebroadcast: boolean): Promise<SendResult> {
+  const ref = readReference(referenceToken);
+  if (!ref) throw new InvalidReferenceError("The payment reference is invalid.");
+
+  let bytes: Buffer;
+  let tx: VersionedTransaction;
+  try {
+    bytes = Buffer.from(signedBase64, "base64");
+    tx = VersionedTransaction.deserialize(bytes);
+  } catch {
+    throw new SendError("invalid_transaction", "The signed transaction could not be read.", 400);
+  }
+  // It must be the transaction prepared for this reference: same payer, blockhash and memo.
+  const keys = tx.message.staticAccountKeys;
+  const memo = memoFor(ref.id);
+  const hasMemo = tx.message.compiledInstructions.some(
+    (ix) => keys[ix.programIdIndex]?.equals(MEMO_PROGRAM_ID) && Buffer.from(ix.data).toString("utf8") === memo,
+  );
+  if (keys[0]?.toBase58() !== ref.payer || tx.message.recentBlockhash !== ref.blockhash || !hasMemo) {
+    throw new SendError("transaction_mismatch", "This transaction does not match the payment quote.", 400);
+  }
+  const payerSignature = tx.signatures[0];
+  if (!payerSignature || payerSignature.every((b) => b === 0)) {
+    throw new SendError("invalid_transaction", "The transaction is not signed.", 400);
+  }
+  const signature = base58Encode(payerSignature);
+  const tag = `[pay/send] ref=${ref.id} sig=${signature.slice(0, 12)}… ${rebroadcast ? "rebroadcast" : "first send"}`;
+
+  if (!rebroadcast && Date.now() > ref.exp) {
+    console.log(`${tag}: refused, quote expired ${Math.round((Date.now() - ref.exp) / 1000)}s ago`);
+    throw new SendError("quote_expired", "The price expired before the payment was sent. Nothing was sent.", 410);
   }
 
-  // On time: the quoted blockhash can only land while valid (about 60 to 90 seconds). If the
-  // wallet replaced the blockhash, fall back to the block time.
-  const onTime =
-    tx.transaction.message.recentBlockhash === ref.blockhash ||
-    (tx.blockTime != null && tx.blockTime <= ref.exp / 1000 + BLOCK_TIME_GRACE_S);
-  if (!onTime) {
-    return fail(
-      signature,
-      "late_payment",
-      "Slice received this payment after its price expired. Do not pay again: contact support with this transaction.",
-    );
+  const blockHeight = await rpc().getBlockHeight("confirmed");
+  if (!rebroadcast && ref.lastValidBlockHeight - blockHeight < MIN_BLOCKS_LEFT_FOR_FIRST_SEND) {
+    console.log(`${tag}: not sent, only ${ref.lastValidBlockHeight - blockHeight} blocks of validity left`);
+    throw new SendError("stale_blockhash", "The approval took too long for this transaction to land. Nothing was sent.", 409);
   }
-  return { paid: true, signature, usdcReceivedRaw: received.toString(), usdcDueRaw: due.toString(), testMode: ref.testMode };
+  if (blockHeight > ref.lastValidBlockHeight) {
+    console.log(`${tag}: not sent, blockhash expired (height ${blockHeight} > last valid ${ref.lastValidBlockHeight})`);
+    return { signature, status: "expired", blockHeight, lastValidBlockHeight: ref.lastValidBlockHeight };
+  }
+
+  try {
+    await rpc().sendRawTransaction(bytes, { skipPreflight: rebroadcast, preflightCommitment: "confirmed", maxRetries: 0 });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    console.log(`${tag}: RPC ${rpcHost()} refused: ${message.slice(0, 300)}`);
+    if (!rebroadcast) {
+      throw new SendError("send_rejected", `The network refused the payment, so nothing was sent: ${message.slice(0, 200)}`, 422);
+    }
+  }
+
+  const { value } = await rpc().getSignatureStatuses([signature]);
+  const s = value[0];
+  const status: SendResult["status"] = !s
+    ? "pending"
+    : s.err
+      ? "failed"
+      : s.confirmationStatus === "finalized"
+        ? "finalized"
+        : s.confirmationStatus === "confirmed"
+          ? "confirmed"
+          : "pending";
+  console.log(`${tag}: sent via ${rpcHost()}, height ${blockHeight}/${ref.lastValidBlockHeight}, status ${status}`);
+  return { signature, status, blockHeight, lastValidBlockHeight: ref.lastValidBlockHeight };
 }
