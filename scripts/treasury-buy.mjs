@@ -1,98 +1,56 @@
 #!/usr/bin/env node
-// Swaps USDC from the Slice wallet into an item's stock token through Jupiter, to fund cashback.
-// SENDS A REAL TRANSACTION signed by the Slice wallet. Refuses to run without --yes.
-//   npm run treasury:buy -- <item> <usdc-amount> --yes
-//   e.g. npm run treasury:buy -- gta-6 5 --yes      (buys about $5 of Take-Two stock)
-import { AddressLookupTableAccount, PublicKey, TransactionInstruction } from "@solana/web3.js";
+// Swaps a dollar value of USDC, USDG or SOL from the Slice wallet into an item's stock token
+// through Jupiter, to fund cashback. SENDS A REAL TRANSACTION signed by the Slice wallet.
+// Refuses to run without --yes. --simulate builds and simulates the swap without signing.
+//   npm run treasury:buy -- <item> <usd-amount> [--pay usdc|usdg|sol] --yes
+//   e.g. npm run treasury:buy -- nike 0.02 --pay usdg --yes    (buys $0.02 of Nike stock with USDG)
+//        npm run treasury:buy -- nike 0.02 --pay sol --simulate
+import { PublicKey } from "@solana/web3.js";
 import { CATALOGUE, findItem } from "../src/lib/catalogue.ts";
-import {
-  ata,
-  buildAndSign,
-  readMint,
-  sendAndConfirm,
-  TOKEN_PROGRAM_ID,
-  tokenBalanceRaw,
-  USDC_MINT,
-  walletRequirement,
-} from "../src/lib/orders/onchain.ts";
+import { PAY_WITH, parsePay, parseUsd } from "../src/lib/treasury-plan.ts";
 import { connection, fail, loadEnv, requireEnv, sliceKeypair, solscanTx } from "./lib/common.mjs";
+import { buyStock, payToken } from "./lib/treasury.mjs";
 
-const args = process.argv.slice(2).filter((a) => a !== "--yes");
-const confirmed = process.argv.includes("--yes");
-const [itemId, usdcText] = args;
-const usage = `Usage: npm run treasury:buy -- <item> <usdc-amount> --yes   (items: ${CATALOGUE.map((i) => i.id).join(", ")})`;
-if (!itemId || !usdcText) fail(usage);
+const argv = process.argv.slice(2);
+const payIndex = argv.indexOf("--pay");
+const payArg = payIndex > -1 ? argv[payIndex + 1] : undefined;
+const [itemId, usdText] = argv.filter((a, i) => !a.startsWith("--") && !(payIndex > -1 && i === payIndex + 1));
+const usage =
+  `Usage: npm run treasury:buy -- <item> <usd-amount> [--pay ${PAY_WITH.join("|")}] --yes   (or --simulate)\n` +
+  `  items: ${CATALOGUE.map((i) => i.id).join(", ")}`;
+if (!itemId || !usdText) fail(usage);
 const item = findItem(itemId);
-if (!item) fail(`Unknown item "${itemId}". ${usage}`);
-if (!/^\d+(\.\d{1,6})?$/.test(usdcText) || Number(usdcText) <= 0) fail(`Invalid USDC amount "${usdcText}".`);
-if (!confirmed) {
-  fail(`This swaps ${usdcText} USDC from the Slice wallet into ${item.stock.symbol} (${item.stock.company} stock) on mainnet.\nRe-run with --yes to do it. Nothing was done.`);
+if (!item) fail(`Unknown item "${itemId}".\n${usage}`);
+const dollars = parseUsd(usdText);
+if (dollars === null) fail(`Invalid dollar amount "${usdText}".`);
+const pay = parsePay(payArg);
+if (!pay) fail(`Unknown --pay "${payArg}". Use ${PAY_WITH.join(", ")}.`);
+const simulate = argv.includes("--simulate");
+if (!simulate && !argv.includes("--yes")) {
+  fail(
+    `This swaps $${usdText} of ${pay.toUpperCase()} from the Slice wallet into ${item.stock.symbol} (${item.stock.company} stock) on mainnet.\n` +
+      `Re-run with --yes to do it, or --simulate to only simulate it. Nothing was done.`,
+  );
 }
 
 loadEnv();
-requireEnv(["SLICE_WALLET_SECRET", "SLICE_WALLET_ADDRESS", "NEXT_PUBLIC_SOLANA_RPC_URL"]);
+requireEnv(simulate ? ["SLICE_WALLET_ADDRESS", "COINGECKO_API_KEY"] : ["SLICE_WALLET_SECRET", "SLICE_WALLET_ADDRESS", "COINGECKO_API_KEY", "NEXT_PUBLIC_SOLANA_RPC_URL"]);
 const conn = connection();
-const slice = sliceKeypair();
-const [whole, frac = ""] = usdcText.split(".");
-const amount = BigInt(whole) * 1_000_000n + BigInt(frac.padEnd(6, "0") || "0");
+const signer = simulate ? null : sliceKeypair();
+const wallet = signer ? signer.publicKey : new PublicKey(process.env.SLICE_WALLET_ADDRESS.trim());
 
-const mint = await readMint(conn, new PublicKey(item.stock.solanaMint));
-const usdc = await tokenBalanceRaw(conn, ata(slice.publicKey, USDC_MINT, TOKEN_PROGRAM_ID));
-if (usdc < amount) fail(`The Slice wallet holds ${Number(usdc) / 1e6} USDC, less than ${usdcText}. Nothing was done.`);
-const stockAccount = ata(slice.publicKey, mint.mint, mint.tokenProgram);
-const stockBefore = await tokenBalanceRaw(conn, stockAccount);
-const needsStockAccount = !(await conn.getAccountInfo(stockAccount, "confirmed"));
-const sol = await conn.getBalance(slice.publicKey, "confirmed");
-const requirement = await walletRequirement(conn, needsStockAccount ? [mint.tokenAccountSize] : []);
-if (sol < requirement) {
-  fail(`The Slice wallet holds ${sol / 1e9} SOL; this swap needs about ${requirement / 1e9} SOL for fees and rent. Nothing was done.`);
+let token;
+try {
+  token = await payToken(conn, pay);
+} catch (e) {
+  fail(`${e.message} Nothing was done.`);
 }
-
-// Jupiter Swap API V2 /build (ExactIn). The swap output goes to the Slice wallet's own account.
-const key = process.env.JUPITER_API_KEY?.trim();
-const query = new URLSearchParams({
-  inputMint: USDC_MINT.toBase58(),
-  outputMint: mint.mint.toBase58(),
-  amount: amount.toString(),
-  taker: slice.publicKey.toBase58(),
-  slippageBps: "100",
-  computeUnitPricePercentile: "veryHigh",
-});
-const res = await fetch(`https://api.jup.ag/swap/v2/build?${query}`, { headers: key ? { "x-api-key": key } : {} });
-const build = await res.json();
-if (!res.ok) fail(`Jupiter could not route this swap: ${JSON.stringify(build).slice(0, 200)}. Nothing was done.`);
-
-const toIx = (ix) =>
-  new TransactionInstruction({
-    programId: new PublicKey(ix.programId),
-    keys: ix.accounts.map((a) => ({ pubkey: new PublicKey(a.pubkey), isSigner: a.isSigner, isWritable: a.isWritable })),
-    data: Buffer.from(ix.data, "base64"),
-  });
-const alts = Object.entries(build.addressesByLookupTableAddress ?? {}).map(
-  ([k, addresses]) =>
-    new AddressLookupTableAccount({
-      key: new PublicKey(k),
-      state: { deactivationSlot: BigInt("18446744073709551615"), lastExtendedSlot: 0, lastExtendedSlotStartIndex: 0, addresses: addresses.map((a) => new PublicKey(a)) },
-    }),
-);
-let jupiterPrice = 0;
-for (const ix of build.computeBudgetInstructions ?? []) {
-  const d = Buffer.from(ix.data, "base64");
-  if (d[0] === 3) jupiterPrice = Number(d.readBigUInt64LE(1));
+const result = await buyStock({ conn, wallet, signer, item, token, dollars, mode: simulate ? "simulate" : "send", log: (l) => console.log(l) });
+if (result.status === "simulated") {
+  console.log(`Simulated: ${result.spent} -> about ${result.outUi} ${item.stock.symbol} (minimum ${result.minUi}). ${result.message} Nothing was signed or sent.`);
+} else if (result.status === "sent") {
+  console.log(`Done: ${result.message}, paid with ${result.spent}. ${solscanTx(result.signature)}`);
+} else {
+  if (result.logs) for (const l of result.logs) console.error(`  ${l}`);
+  fail(`${result.status === "no_route" ? "No Jupiter route: " : ""}${result.message}${result.signature ? ` ${solscanTx(result.signature)}` : ""}`);
 }
-const instructions = [
-  ...build.setupInstructions.map(toIx),
-  toIx(build.swapInstruction),
-  ...(build.cleanupInstruction ? [toIx(build.cleanupInstruction)] : []),
-  ...build.otherInstructions.map(toIx),
-];
-const expectedUi = (Number(build.outAmount) * mint.uiMultiplier) / 10 ** mint.decimals;
-console.log(`Swapping ${usdcText} USDC for about ${expectedUi} ${item.stock.symbol} (minimum ${(Number(build.otherAmountThreshold) * mint.uiMultiplier) / 10 ** mint.decimals}).`);
-
-const signed = await buildAndSign(conn, slice, instructions, { priceSuggestions: [jupiterPrice], alts });
-if ("simulationError" in signed) fail(`The swap failed in simulation: ${signed.simulationError}. Nothing was sent.`);
-console.log(`Priority fee ${signed.priorityFeeLamports} lamports. Sending ${signed.signature}…`);
-const outcome = await sendAndConfirm(conn, signed, (line) => console.log(`  ${line}`));
-if (outcome.status !== "confirmed") fail(`The swap did not complete (${outcome.status}${outcome.error ? `: ${outcome.error}` : ""}). ${solscanTx(signed.signature)}`);
-const stockAfter = await tokenBalanceRaw(conn, stockAccount);
-console.log(`Done: +${(Number(stockAfter - stockBefore) * mint.uiMultiplier) / 10 ** mint.decimals} ${item.stock.symbol}. ${solscanTx(signed.signature)}`);

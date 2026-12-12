@@ -119,7 +119,7 @@ The project started on **9 December 2026**; the first commit is "Gate checks for
 ## Known limits
 
 - **Gift cards are region-locked:** each tile shows its region (Germany, Europe or US); see [Catalogue](#catalogue).
-- **Cashback for a stock the treasury does not hold yet is sent later.** The card is delivered at once; the order shows "cashback pending" until the Slice wallet holds that stock token, then `npm run cashback:retry` sends it. `npm run treasury:status` lists the unfunded tokens and the `treasury:buy` commands that fund them.
+- **Cashback for a stock the treasury does not hold yet is sent later.** The card is delivered at once; the order shows "cashback pending" until the Slice wallet holds that stock token, then `npm run cashback:retry` sends it. `npm run treasury:status` lists the unfunded tokens, and `npm run treasury:fund-all` funds them all, paying with USDC, USDG or SOL.
 - **You redeem the code yourself** on the service.
 - **Cashback is funded by Slice** from a small treasury, at a 5% promotional rate, in this hackathon build.
 - **Real card purchases are built and simulated but switched off.** Test mode uses Bitrefill's test product.
@@ -129,6 +129,15 @@ The project started on **9 December 2026**; the first commit is "Gate checks for
 - **Stock tokens** track the share price but carry **no shareholder rights**, can be **frozen or paused by their issuers**, and are **not offered to US persons**.
 - **Bitrefill access is a personal API key**, not a reseller agreement.
 - **The 3D hero shows on capable desktops only**; everyone else sees the dotted objects.
+
+## Business model
+
+Today the 5% cashback is a promotional rate paid by Slice from its own treasury. The planned model below is not live.
+
+- **Planned:** reseller margin on gift cards, with part of it passed on as stock cashback.
+- **Planned:** a small fee on the token swap at checkout.
+- **Planned:** cashback funded by stock issuers or by the brands themselves.
+- **Later:** the Slice card.
 
 ## Roadmap
 
@@ -156,7 +165,6 @@ Each photo is shown in greyscale in the ticket image slot. Items without a photo
 
 ## Credits
 
-- Logo design: _[designer name]_.
 - Data provided by [CoinGecko](https://www.coingecko.com).
 - Product photos: see "Product images" above for each author, source and licence.
 - Slice is not affiliated with any brand shown. Token icons are the token issuers' own, provided through CoinGecko.
