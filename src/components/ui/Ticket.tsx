@@ -1,0 +1,80 @@
+import type { ReactNode } from "react";
+import Link from "next/link";
+
+/** Product tile: the supplier image slot. The supplier API has no image URLs for our products, so
+ * this is the design's neutral graphite tile with the brand name in text (no logos, no artwork). */
+export function ProductThumb({ brand }: { brand: string }) {
+  return (
+    <div className="thumb" role="img" aria-label={`${brand} gift card`}>
+      <span>{brand}</span>
+    </div>
+  );
+}
+
+type TicketProps = {
+  brand: string;
+  title: ReactNode;
+  subtitle?: ReactNode;
+  tag?: string;
+  /** Extra content under the header (main part). */
+  children?: ReactNode;
+  /** Stub content (left side). */
+  stub: ReactNode;
+  barcode?: boolean;
+  href?: string;
+  className?: string;
+  stubClassName?: string;
+  stubProps?: React.HTMLAttributes<HTMLDivElement> & Record<string, unknown>;
+};
+
+/** The ticket: paper main part and grey stub, joined by notches and a dashed tear line. */
+export function Ticket({ brand, title, subtitle, tag, children, stub, barcode = true, href, className = "", stubClassName = "", stubProps }: TicketProps) {
+  const body = (
+    <>
+      <div className="ticket-main">
+        <div className="flex items-center gap-[clamp(12px,4cqw,18px)]">
+          <ProductThumb brand={brand} />
+          <div className="min-w-0 flex-1">
+            <div className="ticket-title">{title}</div>
+            {subtitle && <div className="ticket-sub">{subtitle}</div>}
+          </div>
+          {tag && <span className="corner-tag">{tag}</span>}
+        </div>
+        {children}
+      </div>
+      <div className={`ticket-stub ${stubClassName}`} {...stubProps}>
+        <span className="tear" aria-hidden />
+        <div className="flex min-w-0 flex-1 flex-wrap gap-x-[clamp(20px,7cqw,40px)] gap-y-3.5">{stub}</div>
+        {barcode && <span className="barcode" aria-hidden />}
+      </div>
+    </>
+  );
+  if (href) {
+    return (
+      <Link href={href} className={`ticket ${className}`}>
+        {body}
+      </Link>
+    );
+  }
+  return <div className={`ticket ${className}`}>{body}</div>;
+}
+
+/** A labelled field on a ticket stub (DM Mono label, Host Grotesk value). */
+export function StubField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="stub-label">{label}</span>
+      <span className="stub-value">{children}</span>
+    </div>
+  );
+}
+
+/** Ticket price block: caption and the big number. */
+export function TicketPrice({ caption, children }: { caption: string; children: ReactNode }) {
+  return (
+    <>
+      <div className="ticket-caption">{caption}</div>
+      <div className="ticket-price">{children}</div>
+    </>
+  );
+}

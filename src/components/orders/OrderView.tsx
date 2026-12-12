@@ -6,6 +6,10 @@ import { findItem } from "@/lib/catalogue";
 import { formatMoney, formatTokenAmount } from "@/lib/format";
 import type { PublicOrder } from "@/lib/orders/types";
 import { solscanTxUrl } from "@/lib/payment";
+import { useCountUp } from "@/components/ui/motion";
+import { Progress } from "@/components/ui/Progress";
+import { tileBrand } from "@/components/shop/ShopTicket";
+import { OrderTicketShell, useStubDrop } from "./OrderTicket";
 import { RevealCode } from "./RevealCode";
 import { useOrder } from "./useOrder";
 
@@ -20,72 +24,140 @@ export function OrderView({ id }: { id: string }) {
   use(browser("Order progress is loaded in the browser."));
   const state = useOrder(id);
 
-  if (state.status === "loading") return <p className="text-foreground/60">Loading your order...</p>;
+  if (state.status === "loading") return <p className="muted-dark">Loading your order...</p>;
   if (state.status === "error") return <p role="alert">{state.message}</p>;
   const order = state.order;
 
   if (order.status === "refund_due") {
     return (
-      <section className="refund flex flex-col gap-2 rounded-lg border border-foreground/30 p-4" role="alert">
-        <h2 className="text-lg font-semibold">We could not get your card</h2>
-        <p>
+      <section className="refund order-card" role="alert">
+        <h2 className="ticket-title">We could not get your card</h2>
+        <p className="mt-3 text-[15px] leading-[1.45]">
           You will be refunded the {usd(order.payment.usdCharged)} you paid. {order.refund?.reason}
         </p>
-        <p className="text-sm text-foreground/60">Order {order.id}. Payment {order.signature.slice(0, 16)}…</p>
+        <p className="mt-4 text-[13px] text-[var(--ink-3)]">
+          Order {order.id}. Payment {order.signature.slice(0, 16)}…
+        </p>
       </section>
     );
   }
 
-  if (order.status === "paid" || order.status === "card_ordered") {
-    return (
-      <section className="flex flex-col gap-2">
-        <p className="order-progress font-semibold">Getting your card</p>
-        <p className="text-sm text-foreground/60">This usually takes a few seconds. You can leave and come back to this page.</p>
-      </section>
-    );
-  }
-
-  return <CardPanel order={order} />;
+  const waiting = order.status === "paid" || order.status === "card_ordered";
+  return (
+    <>
+      <Progress step={waiting ? 1 : 3} />
+      <div className="mt-[clamp(28px,4cqw,44px)]">
+        <OrderTicket order={order} waiting={waiting} />
+      </div>
+    </>
+  );
 }
 
-function CardPanel({ order }: { order: PublicOrder }) {
+function OrderTicket({ order, waiting }: { order: PublicOrder; waiting: boolean }) {
+  const item = findItem(order.item.id);
+  const brand = item ? tileBrand(item) : order.item.name;
+  const value = formatMoney(order.package.value, order.package.currency);
+  const title = brand === order.item.name ? `${value} ${brand} card` : `${order.item.name} · ${value} ${brand} card`;
+  const dropped = useStubDrop(!waiting);
+  const code = waiting ? (
+    <>
+      <div className="order-progress-text">
+        <span className="spinner" aria-hidden />
+        <span>Getting your card</span>
+      </div>
+      <p className="code-note">This usually takes a few seconds. You can leave and come back to this page.</p>
+    </>
+  ) : order.card.hasRedemption ? (
+    <RevealCode orderId={order.id} payer={order.payer} />
+  ) : null;
+  return (
+    <OrderTicketShell
+      brand={brand}
+      title={title}
+      status={waiting ? "Getting your card" : "Delivered"}
+      testCard={order.testMode}
+      code={code}
+      cashback={<Cashback order={order} waiting={waiting} dropped={dropped} />}
+      orderNo={order.id}
+      dropped={dropped}
+    />
+  );
+}
+
+function Cashback({ order, waiting, dropped }: { order: PublicOrder; waiting: boolean; dropped: boolean }) {
   const item = findItem(order.item.id);
   const symbol = item?.stock.symbol ?? "";
   const cb = order.cashback;
+  // The sent amount counts up from zero once the stub has dropped.
+  const { value: k } = useCountUp(dropped ? 1 : 0, 800);
+  const listPrice =
+    order.testMode && cb.listPriceUsdValue != null ? (
+      <span className="cashback-note">At the list price this cashback would be {usd(cb.listPriceUsdValue)}</span>
+    ) : null;
+
+  if (order.status === "cashback_sent" && cb.amountUi != null) {
+    const shown = k >= 1 ? cb.amountUi : cb.amountUi * k;
+    const shownUsd = k >= 1 ? (cb.usdValue ?? 0) : (cb.usdValue ?? 0) * k;
+    return (
+      <>
+        <span className="stub-value transition-opacity duration-200" style={{ opacity: dropped ? 1 : 0 }}>
+          Cashback:{" "}
+          <span className="accent tabular-nums">
+            {formatTokenAmount(shown)} {symbol} ({usd(shownUsd)})
+          </span>{" "}
+          of {order.item.company} stock.
+        </span>
+        {cb.signature && (
+          <a href={solscanTxUrl(cb.signature)} target="_blank" rel="noopener" className="stub-link">
+            View on Solscan ↗
+          </a>
+        )}
+        {listPrice}
+      </>
+    );
+  }
+  if (order.status === "cashback_pending") {
+    return (
+      <>
+        <span className="stub-value flex items-center gap-2.5 font-semibold">
+          <span className="pulse-dot" aria-hidden />
+          Cashback pending
+        </span>
+        <span className="cashback-text">
+          {cb.pendingReason ?? "it will be sent shortly."}
+          {cb.amountUi != null && (
+            <>
+              {" "}
+              You will receive{" "}
+              <span className="accent">
+                {formatTokenAmount(cb.amountUi)} {symbol} ({usd(cb.usdValue ?? 0)})
+              </span>
+              .
+            </>
+          )}
+        </span>
+        {listPrice}
+      </>
+    );
+  }
+  if (order.status === "card_delivered") {
+    return (
+      <>
+        <span className="stub-value flex items-center gap-2.5">
+          <span className="pulse-dot" aria-hidden />
+          Sending your {order.item.company} stock cashback...
+        </span>
+        {listPrice}
+      </>
+    );
+  }
+  // Still getting the card: the cashback follows it.
   return (
-    <section className="card-panel flex flex-col gap-4 rounded-lg border border-foreground/20 p-5">
-      {order.testMode && <p className="test-card font-semibold">TEST CARD, not redeemable</p>}
-      <div className="flex flex-col gap-1">
-        <h2 className="text-xl font-semibold">{order.item.name}</h2>
-        <p className="text-foreground/60">
-          {order.item.cardLabel}: {formatMoney(order.package.value, order.package.currency)}
-        </p>
-      </div>
-
-      {order.card.hasRedemption && <RevealCode orderId={order.id} payer={order.payer} />}
-
-      <div className="cashback flex flex-col gap-1">
-        {order.status === "cashback_sent" && cb.amountUi != null && (
-          <p>
-            Cashback: {formatTokenAmount(cb.amountUi)} {symbol} ({usd(cb.usdValue ?? 0)}) of {order.item.company} stock.{" "}
-            {cb.signature && (
-              <a href={solscanTxUrl(cb.signature)} target="_blank" rel="noopener" className="underline">
-                View on Solscan
-              </a>
-            )}
-          </p>
-        )}
-        {order.status === "cashback_pending" && (
-          <p>
-            Cashback pending: {cb.pendingReason ?? "it will be sent shortly."}
-            {cb.amountUi != null && ` You will receive ${formatTokenAmount(cb.amountUi)} ${symbol} (${usd(cb.usdValue ?? 0)}).`}
-          </p>
-        )}
-        {order.status === "card_delivered" && <p>Sending your {order.item.company} stock cashback...</p>}
-        {order.testMode && cb.listPriceUsdValue != null && (
-          <p className="text-sm text-foreground/60">At the list price this cashback would be {usd(cb.listPriceUsdValue)}</p>
-        )}
-      </div>
-    </section>
+    <>
+      <span className="stub-value">
+        5% back in <span className="accent">{order.item.company}</span> stock
+      </span>
+      {!waiting && listPrice}
+    </>
   );
 }

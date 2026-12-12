@@ -1,9 +1,14 @@
+"use client";
+
+import { Fragment, useState } from "react";
 import Link from "next/link";
 import type { SliceOrderSummary } from "@/lib/api-types";
 import { findItem } from "@/lib/catalogue";
-import { formatMoney, formatMoneyPrecise, formatPercent, formatTokenAmount } from "@/lib/format";
+import { formatMoney, formatMoneyPrecise, formatTokenAmount } from "@/lib/format";
 import { headline, totals, type Holding } from "@/lib/slices";
 import { CoinGeckoAttribution } from "@/components/CoinGeckoAttribution";
+import { change24h } from "@/components/checkout/PayWithList";
+import { CountUp, Reveal } from "@/components/ui/motion";
 
 const STATUS_LABEL: Record<string, string> = {
   paid: "Paid, getting your card",
@@ -21,83 +26,171 @@ type Props = {
   orderHref?: (id: string) => string;
 };
 
-/** My Slices: total, one row per stock held with its headline, then the order history. */
+/** The dark panel every My Slices state sits in. */
+export function SlicesPanel({ children }: { children: React.ReactNode }) {
+  return (
+    <section className="slices-panel panel panel-dark panel-first grain">
+      <div className="inner">{children}</div>
+    </section>
+  );
+}
+
+/** My Slices: total, one stub per stock held with its headline, then the order history. */
 export function SlicesView({ holdings, orders, orderHref = (id) => `/orders/${id}` }: Props) {
+  return (
+    <>
+      <SlicesPanel>
+        {holdings.length > 0 ? <SlicesSummary holdings={holdings} /> : <SlicesEmpty />}
+      </SlicesPanel>
+      {orders.length > 0 && <OrderHistory orders={orders} orderHref={orderHref} />}
+    </>
+  );
+}
+
+/** Total value, 24h change, the stub grid and the price credit. */
+export function SlicesSummary({ holdings }: { holdings: Holding[] }) {
   const total = totals(holdings);
   return (
-    <div className="slices flex flex-col gap-8">
-      {holdings.length > 0 ? (
-        <section className="flex flex-col gap-4">
-          <div className="slices-total flex flex-col gap-1">
-            <p className="text-sm text-foreground/60">Your slices are worth</p>
-            <p className="text-3xl font-semibold">{formatMoneyPrecise(total.usd, "USD")}</p>
-            <p className="text-sm text-foreground/60">
-              {formatMoneyPrecise(total.eur, "EUR")} · 24h {formatPercent(total.change24hPct)}
-            </p>
-          </div>
-          <ul className="flex flex-col gap-3">
-            {holdings.map((h) => (
-              <HoldingRow key={h.itemId} holding={h} />
-            ))}
-          </ul>
-          <CoinGeckoAttribution />
-        </section>
-      ) : (
-        <section className="slices-empty flex flex-col items-start gap-2 rounded-lg border border-foreground/15 p-4">
-          <p>No slices yet. Buy something and get your first slice.</p>
-          <Link href="/" className="underline">
-            Go to the Shop
-          </Link>
-        </section>
-      )}
-
-      {orders.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold">Your orders</h2>
-          <ul className="flex flex-col gap-2">
-            {orders.map((o) => (
-              <li key={o.id}>
-                <Link href={orderHref(o.id)} className="flex flex-col gap-0.5 rounded-md border border-foreground/15 p-3 hover:border-foreground/40">
-                  <span className="font-semibold">
-                    {o.itemName} · {formatMoney(o.package.value, o.package.currency)}
-                    {o.testMode && <span className="ml-2 text-xs font-normal">TEST</span>}
-                  </span>
-                  <span className="text-sm text-foreground/60">
-                    {new Date(o.createdAt).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })} ·{" "}
-                    {STATUS_LABEL[o.status] ?? o.status}
-                    {o.cashback.amountUi != null && ` · ${formatTokenAmount(o.cashback.amountUi)} ${o.cashback.symbol}`}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+    <div className="slices">
+      <SlicesTotal usd={total.usd} eur={total.eur} change24hPct={total.change24hPct} />
+      <ul className="stub-grid">
+        {holdings.map((h, i) => (
+          <li key={h.itemId}>
+            <Reveal delay={i * 60} className="h-full">
+              <HoldingStub holding={h} />
+            </Reveal>
+          </li>
+        ))}
+      </ul>
+      <CoinGeckoAttribution />
     </div>
   );
 }
 
-function HoldingRow({ holding: h }: { holding: Holding }) {
-  const item = findItem(h.itemId);
-  const line = item ? headline(item, h.value) : null;
+export function SlicesTotal({ usd, eur, change24hPct }: { usd: number; eur: number; change24hPct: number | null }) {
   return (
-    <li className="holding flex flex-col gap-1 rounded-md border border-foreground/15 p-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <span className="font-semibold">
-          {h.company} · {formatTokenAmount(h.amount)} {h.symbol}
-        </span>
-        <span className="font-mono">{formatMoneyPrecise(h.value.usd, "USD")}</span>
-      </div>
-      <p className="text-sm text-foreground/60">
-        {formatMoneyPrecise(h.value.eur, "EUR")} · 24h {formatPercent(h.change24hPct)}
+    <div className="slices-total">
+      <p className="total-caption">Your slices are worth</p>
+      {/* Long totals shrink to fit the panel: --chars sizes the type by its digit count. */}
+      <p className="t-total fit-total" style={{ "--chars": formatMoneyPrecise(usd, "USD").length } as React.CSSProperties}>
+        <CountUp value={usd} format={(n) => formatMoneyPrecise(n, "USD")} />
       </p>
-      {line && (
-        <p className="slice-headline">
-          {line.text}
-          {line.basis && <span className="text-sm text-foreground/60"> ({line.basis})</span>}
-        </p>
-      )}
-    </li>
+      <p className="total-change">
+        {formatMoneyPrecise(eur, "EUR")} · 24h {change24h(change24hPct)}
+      </p>
+    </div>
   );
 }
 
+function SlicesEmpty() {
+  return (
+    <div className="slices-empty">
+      <div className="slices-total">
+        <p className="total-caption">Your slices are worth</p>
+        <p className="t-total">{formatMoneyPrecise(0, "USD")}</p>
+      </div>
+      <p className="t-h2 mt-9">
+        No slices yet.
+        <br />
+        <span className="muted-dark">Buy something and get your first slice.</span>
+      </p>
+      <Link href="/" className="btn btn-primary mt-7 w-max px-[38px]">
+        Shop
+      </Link>
+      <div className="stub-grid" aria-hidden>
+        <div className="stub-ghost" />
+      </div>
+      <div className="mt-10">
+        <CoinGeckoAttribution />
+      </div>
+    </div>
+  );
+}
+
+function HoldingStub({ holding: h }: { holding: Holding }) {
+  const item = findItem(h.itemId);
+  const line = item ? headline(item, h.value) : null;
+  return (
+    <div className="holding stub-card">
+      <span className="tear" aria-hidden />
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="stub-company">{h.company}</span>
+        <span className="stub-amount">{formatMoneyPrecise(h.value.usd, "USD")}</span>
+      </div>
+      {line && (
+        <p className="slice-headline">
+          {line.text}
+          {line.basis && <span className="slice-basis"> ({line.basis})</span>}
+        </p>
+      )}
+      <div className="flex items-center gap-3">
+        <span className="stub-meta">
+          {[h.symbol, `${formatTokenAmount(h.amount)} sh`, formatMoneyPrecise(h.value.eur, "EUR"), change24h(h.change24hPct)].map((part, i) => (
+            <Fragment key={i}>
+              {i > 0 && " · "}
+              <span className="whitespace-nowrap">{part}</span>
+            </Fragment>
+          ))}
+        </span>
+        <span className="barcode barcode-xs" aria-hidden />
+      </div>
+    </div>
+  );
+}
+
+/** Order history: one light panel row that opens into the list. */
+export function OrderHistory({ orders, orderHref, onOrder }: { orders: SliceOrderSummary[]; orderHref?: (id: string) => string; onOrder?: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="history panel panel-light grain">
+      <div className="inner">
+        <button type="button" className="history-toggle" aria-expanded={open} aria-controls="order-history" onClick={() => setOpen((o) => !o)}>
+          <h2 className="history-title">History</h2>
+          <span className="history-count">
+            {orders.length} {orders.length === 1 ? "order" : "orders"}
+          </span>
+          <span className="flex-1" />
+          <span className="history-chevron" aria-hidden>
+            ⌄
+          </span>
+        </button>
+        <ul id="order-history" className="history-list" hidden={!open}>
+          {orders.map((o) => (
+            <li key={o.id}>
+              {onOrder ? (
+                <button type="button" className="history-row w-full text-left" onClick={() => onOrder(o.id)}>
+                  <HistoryRow order={o} />
+                </button>
+              ) : (
+                <Link href={(orderHref ?? ((id) => `/orders/${id}`))(o.id)} className="history-row">
+                  <HistoryRow order={o} />
+                </Link>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+function HistoryRow({ order: o }: { order: SliceOrderSummary }) {
+  return (
+    <>
+      <span className="flex min-w-0 flex-[1_1_200px] flex-col gap-[3px]">
+        <span className="history-item">
+          {o.itemName} · {formatMoney(o.package.value, o.package.currency)}
+          {o.testMode && <span className="tag ml-2">TEST</span>}
+        </span>
+        <span className="history-meta">
+          {new Date(o.createdAt).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })} · {STATUS_LABEL[o.status] ?? o.status}
+        </span>
+      </span>
+      {o.cashback.amountUi != null && (
+        <span className="history-slice">
+          {formatTokenAmount(o.cashback.amountUi)} {o.cashback.symbol}
+        </span>
+      )}
+    </>
+  );
+}

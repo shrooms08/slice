@@ -1,22 +1,29 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import type { ApiError, CatalogueResponse, QuoteResponse, SliceOrderSummary } from "@/lib/api-types";
 import { findItem } from "@/lib/catalogue";
-import { formatMoney, formatPercent, formatTokenAmount } from "@/lib/format";
+import { formatMoney, formatTokenAmount } from "@/lib/format";
 import { cashbackValue } from "@/lib/pricing";
 import { holdingValue, type Holding } from "@/lib/slices";
-import { PayWithList } from "@/components/checkout/PayWithList";
+import { change24h, formatTokenShort, PayWithList } from "@/components/checkout/PayWithList";
 import type { PayRow } from "@/components/checkout/rows";
-import { SlicesView } from "@/components/slices/SlicesView";
+import { OrderTicketShell, useStubDrop } from "@/components/orders/OrderTicket";
+import { tileBrand } from "@/components/shop/ShopTicket";
+import { OrderHistory, SlicesSummary } from "@/components/slices/SlicesView";
+import { Dock } from "@/components/ui/Dock";
+import { CountUp, prefersReducedMotion } from "@/components/ui/motion";
+import { StubField, Ticket, TicketPrice } from "@/components/ui/Ticket";
 
 // Fixed sample data. Only prices are live (from /api/catalogue and /api/quote, the same CoinGecko
 // routes the real app uses). Nothing here touches a wallet, Bitrefill, a transaction or the database.
 const SAMPLE_TOKENS = [
-  { mint: "So11111111111111111111111111111111111111112", symbol: "SOL", name: "Solana", balance: 0.8, native: true },
-  { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", name: "USD Coin", balance: 120, native: false },
-  { mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", symbol: "JUP", name: "Jupiter", balance: 500, native: false },
-  { mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", symbol: "Bonk", name: "Bonk", balance: 2_000_000, native: false },
+  { mint: "So11111111111111111111111111111111111111112", symbol: "SOL", name: "Solana", balance: 12.481, native: true },
+  { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", name: "USD Coin", balance: 214.5, native: false },
+  { mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", symbol: "JUP", name: "Jupiter", balance: 1820, native: false },
+  { mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", symbol: "BONK", name: "Bonk", balance: 48_200_000, native: false },
+  { mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", symbol: "WIF", name: "dogwifhat", balance: 12.06, native: false },
 ] as const;
 
 /** Stock tokens the sample customer collected over a few months (UI units). */
@@ -39,8 +46,10 @@ const SAMPLE_ORDERS: SliceOrderSummary[] = [
   { id: "demo-5", createdAt: "2026-09-28T20:15:00Z", status: "cashback_sent", testMode: false, itemName: "Google Play", package: { value: 20, currency: "EUR" }, cashback: { amountUi: 0.004, usdValue: 1.08, symbol: "GOOGLx" } },
 ];
 
+const usd = (n: number) => formatMoney(Math.round(n * 100) / 100, "USD", { cents: true });
+
 function SampleLabel() {
-  return <p className="sample-label text-sm font-semibold">SAMPLE DATA, no real transaction</p>;
+  return <p className="sample-label sample-label-dark">SAMPLE DATA, no real transaction</p>;
 }
 
 type Prices = {
@@ -48,10 +57,12 @@ type Prices = {
   quotes: (QuoteResponse | null)[];
 };
 
+type Step = 1 | 2 | 3 | 4;
+
 export function DemoFlow() {
   const [prices, setPrices] = useState<Prices | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [paid, setPaid] = useState(false);
+  const [step, setStepState] = useState<Step>(1);
   const [chosen, setChosen] = useState<string | null>(null);
 
   useEffect(() => {
@@ -78,8 +89,30 @@ export function DemoFlow() {
     };
   }, []);
 
-  if (error) return <p role="alert">Live prices are unavailable right now: {error}</p>;
-  if (!prices) return <p className="text-foreground/60">Loading live prices...</p>;
+  const setStep = (n: Step) => {
+    setStepState(n);
+    window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  };
+
+  if (error || !prices) {
+    return (
+      <section className="demo panel panel-dark panel-first grain">
+        <div className="inner flex flex-col items-start gap-6">
+          <SampleLabel />
+          {error ? (
+            <p role="alert" className="text-[17px]">
+              Live prices are unavailable right now: {error}
+            </p>
+          ) : (
+            <p className="body-dark flex items-center gap-3 text-[17px]">
+              <span className="spinner" aria-hidden />
+              Loading live prices...
+            </p>
+          )}
+        </div>
+      </section>
+    );
+  }
 
   const gta = findItem("gta-6")!;
   const stockPrice = (id: string) => prices.catalogue.items.find((i) => i.id === id)?.stockPrice ?? null;
@@ -90,7 +123,7 @@ export function DemoFlow() {
     if (!q) return [];
     // As in the real checkout, USDC pays 1:1 for the USD due.
     const cost = t.symbol === "USDC" ? 80 : q.amount;
-    const usd = q.token.price;
+    const price = q.token.price;
     const affordable = t.balance >= cost;
     return [
       {
@@ -102,8 +135,8 @@ export function DemoFlow() {
         decimals: q.token.decimals,
         uiMultiplier: 1,
         balance: t.balance,
-        price: { usd, eur: usd },
-        value: { usd: t.balance * usd, eur: t.balance * usd },
+        price: { usd: price, eur: price },
+        value: { usd: t.balance * price, eur: t.balance * price },
         change24hPct: q.token.change24hPct,
         priceSource: q.token.priceSource,
         key: `${t.native ? "native" : "spl"}:${t.mint}`,
@@ -131,90 +164,205 @@ export function DemoFlow() {
   const cashbackUsd = cashbackValue(80);
   const cashbackTtwo = ttwo ? cashbackUsd / ttwo.usd : null;
 
+  const copy: Record<Step, [string, string]> = {
+    1: ["Start with a wallet.", "Any tokens will do."],
+    2: ["Pick a card.", `Pay with ${selected?.symbol ?? "any token"}.`],
+    3: ["Card delivered.", "Slice sent."],
+    4: ["Your slices.", "Yours to keep."],
+  };
+  const [h1, h2] = copy[step];
+
+  const back = step > 1 ? () => setStep((step - 1) as Step) : null;
+  const next = step < 4 ? () => setStep((step + 1) as Step) : null;
+
   return (
-    <div className="demo flex flex-col gap-10">
-      <section className="demo-step flex flex-col gap-3 rounded-lg border border-foreground/20 p-4">
-        <SampleLabel />
-        <h2 className="text-xl font-semibold">1. A sample wallet</h2>
-        <ul className="flex flex-col gap-1 text-sm">
-          {rows.map((r) => (
-            <li key={r.key} className="flex flex-wrap justify-between gap-x-3">
-              <span>
-                {formatTokenAmount(r.balance)} {r.symbol}
-              </span>
-              <span className="font-mono">
-                {formatMoney(Math.round(r.value.usd * 100) / 100, "USD", { cents: true })} · 24h {formatPercent(r.change24hPct)}
-              </span>
-            </li>
-          ))}
-        </ul>
+    <>
+      <section className="demo panel panel-dark panel-first grain">
+        <div className="inner demo-grid">
+          <div className="demo-copy">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <SampleLabel />
+              <div className="demo-dots" role="group" aria-label={`Step ${step} of 4`}>
+                {([1, 2, 3, 4] as Step[]).map((i) => (
+                  <button key={i} type="button" aria-label={`Step ${i}`} aria-current={i === step ? "step" : undefined} data-reached={i <= step} onClick={() => setStep(i)}>
+                    <span />
+                  </button>
+                ))}
+              </div>
+            </div>
+            <h1 className="demo-h1">
+              {h1}
+              <br />
+              <span className="muted-dark">{h2}</span>
+            </h1>
+            {step === 1 && <p className="demo-note">A guided sample of buying GTA 6 with a token and getting a slice of Take-Two. Balances are made up; prices are live.</p>}
+            <div className="desktop-only mt-9 flex items-center gap-2.5">
+              {back && (
+                <button type="button" className="btn btn-outline-dark" onClick={back}>
+                  Back
+                </button>
+              )}
+              {next ? (
+                <button type="button" className="btn btn-light" onClick={next}>
+                  Next
+                </button>
+              ) : (
+                <Link href="/" className="btn btn-primary">
+                  Start shopping
+                </Link>
+              )}
+            </div>
+          </div>
+
+          <div className="demo-stage" key={step}>
+            {step === 1 && <WalletStep rows={rows} />}
+            {step === 2 && (
+              <div className="demo-step flex flex-col gap-4">
+                <p className="body-dark text-[15px]">
+                  {gta.checkoutNote} List price: {formatMoney(80, "USD", { cents: true })}
+                </p>
+                <PayWithList rows={rows} suggested={suggested?.key ?? null} selected={selected?.key ?? null} onSelect={setChosen} disabled={false} charge={{ value: 80, currency: "USD" }} />
+                <Ticket
+                  brand={tileBrand(gta)}
+                  title={gta.name}
+                  subtitle={gta.cardLabel}
+                  stub={
+                    <StubField label="Slice">
+                      You get back <span className="accent">{usd(cashbackUsd)}</span> of Take-Two stock
+                    </StubField>
+                  }
+                >
+                  <TicketPrice caption="Card value">
+                    <CountUp value={80} format={(n) => formatMoney(Math.round(n), "USD")} />
+                  </TicketPrice>
+                </Ticket>
+                <div className="pay grain">
+                  <div className="flex items-center gap-3">
+                    <div className="flex flex-none flex-col gap-0.5 pl-2">
+                      <span className="text-[12.5px] text-[var(--grey-300)]">You pay</span>
+                      <span className="tnum text-[17px] font-semibold whitespace-nowrap">{selected ? `≈ ${formatTokenAmount(selected.cost)} ${selected.symbol}` : "–"}</span>
+                    </div>
+                    <button type="button" className="btn btn-primary flex-1" disabled={!selected} onClick={() => setStep(3)}>
+                      Pay with {selected?.symbol ?? "a token"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+            {step === 3 && <OrderStep cashbackUsd={cashbackUsd} cashbackTtwo={cashbackTtwo} />}
+            {step === 4 && (
+              <div className="demo-step demo-slices">
+                <SlicesSummary holdings={holdings} />
+              </div>
+            )}
+          </div>
+        </div>
       </section>
 
-      <section className="demo-step flex flex-col gap-4 rounded-lg border border-foreground/20 p-4">
-        <SampleLabel />
-        <h2 className="text-xl font-semibold">2. Checkout: {gta.name}</h2>
-        <p>{gta.checkoutNote}</p>
-        <p>List price: {formatMoney(80, "USD", { cents: true })}</p>
-        <PayWithList rows={rows} suggested={suggested?.key ?? null} selected={selected?.key ?? null} onSelect={setChosen} disabled={paid} />
-        <p>You get back {formatMoney(cashbackUsd, "USD", { cents: true })} of Take-Two stock</p>
-        {selected && (
-          <p className="font-semibold">
-            You pay {formatTokenAmount(selected.cost)} {selected.symbol}
-          </p>
+      {step === 4 && <OrderHistory orders={SAMPLE_ORDERS} onOrder={(id) => id === DEMO_ORDER_ID && setStep(3)} />}
+
+      <Dock>
+        {back && (
+          <button type="button" className="btn btn-ghost text-[15px] font-medium" onClick={back}>
+            Back
+          </button>
         )}
-        <button
-          type="button"
-          onClick={() => {
-            setPaid(true);
-            document.getElementById("demo-order")?.scrollIntoView({ behavior: "smooth" });
-          }}
-          className="rounded-md border border-foreground px-4 py-3"
-        >
-          {paid ? "Sample payment received" : `Pay with ${selected?.symbol ?? "a token"} (sample, nothing is sent)`}
-        </button>
-      </section>
+        {next ? (
+          <button type="button" className="btn btn-light flex-1" onClick={next}>
+            Next
+          </button>
+        ) : (
+          <Link href="/" className="btn btn-primary flex-1">
+            Start shopping
+          </Link>
+        )}
+      </Dock>
+    </>
+  );
+}
 
-      <section id="demo-order" className="demo-step flex flex-col gap-4 rounded-lg border border-foreground/20 p-4">
-        <SampleLabel />
-        <h2 className="text-xl font-semibold">3. Your order</h2>
-        <DemoCard cashbackUsd={cashbackUsd} cashbackTtwo={cashbackTtwo} />
-      </section>
-
-      <section id="demo-slices" className="demo-step flex flex-col gap-4 rounded-lg border border-foreground/20 p-4">
-        <SampleLabel />
-        <h2 className="text-xl font-semibold">4. My Slices, after a few months</h2>
-        <SlicesView holdings={holdings} orders={SAMPLE_ORDERS} orderHref={() => "#demo-order"} />
-      </section>
+function WalletStep({ rows }: { rows: PayRow[] }) {
+  const total = rows.reduce((sum, r) => sum + r.value.usd, 0);
+  return (
+    <div className="demo-step">
+      <p className="total-caption px-1">Sample wallet</p>
+      <p className="demo-total fit-total" style={{ "--chars": usd(total).length } as React.CSSProperties}>
+        <CountUp value={total} format={usd} />
+      </p>
+      <ul className="token-list" aria-label="Sample wallet">
+        {rows.map((r) => (
+          <li key={r.key} className="token-row token-row-static">
+            <span className="flex min-w-0 flex-1 flex-col gap-1">
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="token-name">{r.name}</span>
+                <span className="token-ticker">{r.symbol}</span>
+              </span>
+              <span className="token-meta tnum">
+                <span className="whitespace-nowrap">{formatTokenShort(r.balance)} {r.symbol}</span> · <span className="whitespace-nowrap">{change24h(r.change24hPct)}</span>
+              </span>
+            </span>
+            <span className="token-cost">{usd(r.value.usd)}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
-function DemoCard({ cashbackUsd, cashbackTtwo }: { cashbackUsd: number; cashbackTtwo: number | null }) {
+function OrderStep({ cashbackUsd, cashbackTtwo }: { cashbackUsd: number; cashbackTtwo: number | null }) {
   const [revealed, setRevealed] = useState(false);
-  return (
-    <div className="card-panel flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <h3 className="text-lg font-semibold">GTA 6</h3>
-        <p className="text-foreground/60">Xbox gift card (US): $80</p>
+  const dropped = useStubDrop(true);
+  const code = revealed ? (
+    <>
+      <div className="code-row">
+        <span className="gift-code">{SAMPLE_CODE}</span>
       </div>
-      {revealed ? (
-        <div className="flex flex-col gap-1">
-          <p>
-            Code: <span className="font-mono">{SAMPLE_CODE}</span> (sample, not redeemable)
-          </p>
-          <p className="text-sm">How to redeem: on a real order, the card provider&apos;s instructions appear here.</p>
-        </div>
-      ) : (
-        <div className="flex flex-col items-start gap-1">
-          <button type="button" onClick={() => setRevealed(true)} className="rounded-md border border-foreground px-4 py-2">
-            Reveal code
-          </button>
-          <p className="text-xs text-foreground/60">On a real order, your wallet signs a free message first.</p>
-        </div>
-      )}
-      <p>
-        Cashback: {cashbackTtwo != null ? `${formatTokenAmount(cashbackTtwo)} TTWO ` : ""}({formatMoney(cashbackUsd, "USD", { cents: true })}) of Take-Two stock. On a real order this links to the transaction on Solscan.
-      </p>
+      <p className="code-note">(sample, not redeemable)</p>
+      <div className="instructions">
+        <h3>How to redeem</h3>
+        <p>On a real order, the card provider&apos;s instructions appear here.</p>
+      </div>
+    </>
+  ) : (
+    <>
+      <div className="code-dots" aria-label="Code hidden">
+        •••••-•••••-•••••-•••••-•••••
+      </div>
+      <button type="button" onClick={() => setRevealed(true)} className="btn btn-primary mt-[18px]">
+        Reveal code
+      </button>
+      <p className="code-note">On a real order, your wallet signs a free message first.</p>
+    </>
+  );
+  return (
+    <div className="demo-step">
+      <OrderTicketShell
+        brand="Xbox"
+        title="GTA 6 · $80 Xbox card"
+        status="Delivered"
+        code={code}
+        cashback={
+          <>
+            <span className="stub-value transition-opacity duration-200" style={{ opacity: dropped ? 1 : 0 }}>
+              Cashback:{" "}
+              {dropped ? (
+                <span className="accent tabular-nums">
+                  {cashbackTtwo != null && (
+                    <>
+                      <CountUp value={cashbackTtwo} format={(n) => formatTokenAmount(n)} /> TTWO{" "}
+                    </>
+                  )}
+                  (<CountUp value={cashbackUsd} format={usd} />)
+                </span>
+              ) : null}{" "}
+              of Take-Two stock.
+            </span>
+            <span className="cashback-note">On a real order this links to the transaction on Solscan.</span>
+          </>
+        }
+        orderNo={DEMO_ORDER_ID}
+        dropped={dropped}
+      />
     </div>
   );
 }

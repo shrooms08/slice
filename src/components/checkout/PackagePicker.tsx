@@ -11,24 +11,15 @@ type Props = {
   disabled?: boolean;
 };
 
+/** Amount chips (48px pills). Selected: ink fill. */
 export function PackagePicker({ packages, currency, value, onChange, disabled = false }: Props) {
   return (
-    <fieldset className="package-picker flex flex-col gap-2" disabled={disabled}>
-      <legend className="mb-2 text-lg font-semibold">Choose an amount</legend>
+    <fieldset className="package-picker flex flex-col gap-3" disabled={disabled}>
+      <legend className="label-dark mb-3">Amount</legend>
       <div className="flex flex-wrap gap-2">
         {packages.map((p) => (
-          <label
-            key={p}
-            className={`cursor-pointer rounded-md border px-4 py-2 has-[:focus-visible]:ring-2 ${p === value ? "border-foreground" : "border-foreground/20"}`}
-          >
-            <input
-              type="radio"
-              name="package"
-              value={p}
-              checked={p === value}
-              onChange={() => onChange(p)}
-              className="sr-only"
-            />
+          <label key={p} className="chip" data-selected={p === value}>
+            <input type="radio" name="package" value={p} checked={p === value} onChange={() => onChange(p)} className="sr-only" />
             {formatMoney(p, currency)}
           </label>
         ))}

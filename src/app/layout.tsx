@@ -1,20 +1,28 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { DM_Mono, Host_Grotesk } from "next/font/google";
 import { SolanaProviders } from "@/components/providers/SolanaProviders";
+import { LogoIntro } from "@/components/brand/LogoIntro";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { TestModeBanner } from "@/components/layout/TestModeBanner";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+// Host Grotesk for everything; DM Mono only on ticket stubs and drift tags.
+const hostGrotesk = Host_Grotesk({
+  variable: "--font-host-grotesk",
   subsets: ["latin"],
+  weight: ["300", "400", "500", "600", "700"],
+  display: "swap",
+  adjustFontFallback: true,
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const dmMono = DM_Mono({
+  variable: "--font-dm-mono",
   subsets: ["latin"],
+  weight: ["400", "500"],
+  display: "swap",
+  adjustFontFallback: true,
 });
 
 export const metadata: Metadata = {
@@ -24,18 +32,20 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html
-      lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col">
+    <html lang="en" className={`${hostGrotesk.variable} ${dmMono.variable} antialiased`}>
+      <body>
         <SolanaProviders>
-          <SiteHeader />
           <Suspense fallback={null}>
             <TestModeBanner />
           </Suspense>
-          <div className="flex flex-1 flex-col">{children}</div>
-          <SiteFooter />
+          <div className="frame">
+            <SiteHeader />
+            <main className="flex flex-1 flex-col gap-2 min-[720px]:gap-4">{children}</main>
+            <SiteFooter />
+          </div>
+          <Suspense fallback={null}>
+            <LogoIntro mode="overlay" />
+          </Suspense>
         </SolanaProviders>
       </body>
     </html>

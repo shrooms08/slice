@@ -3,14 +3,19 @@
 import { use, useEffect, useState, type ReactNode } from "react";
 import { browser } from "react-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { WalletReadyState } from "@solana/wallet-adapter-base";
 import type { CatalogueItem } from "@/lib/catalogue";
 import { cashbackValue } from "@/lib/pricing";
-import { formatMoney } from "@/lib/format";
-import { ConnectWalletButton } from "@/components/wallet/ConnectWalletButton";
+import { formatMoney, formatTokenAmount } from "@/lib/format";
+import { CountUp, Reveal } from "@/components/ui/motion";
+import { StubField, Ticket, TicketPrice } from "@/components/ui/Ticket";
+import { tileBrand } from "@/components/shop/ShopTicket";
+import { OpenInWallet } from "./OpenInWallet";
 import { PackagePicker } from "./PackagePicker";
 import { PayWithList } from "./PayWithList";
 import { PaymentPanel } from "./PaymentPanel";
-import { buildRows, type Charge } from "./rows";
+import { buildRows, type Charge, type PayRow } from "./rows";
 import { useFulfil } from "./useFulfil";
 import { isPaymentLocked, usePayment } from "./usePayment";
 import { useWalletTokens } from "./useWalletTokens";
@@ -19,12 +24,27 @@ type Props = {
   item: CatalogueItem;
   /** Set in TEST_MODE: every card is charged this much in USD. */
   testPriceUsd: number | null;
+  /** Title, subtitle and note, rendered on the server. */
+  header: ReactNode;
 };
 
-export function Checkout({ item, testPriceUsd }: Props) {
+/**
+ * No wallet in this browser on a phone: offer to open the page in a wallet app instead.
+ * Checkout renders only in the browser, so navigator is available here.
+ */
+function useNoWalletOnPhone(): boolean {
+  const { wallets } = useWallet();
+  const phone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.matchMedia("(pointer: coarse) and (max-width: 719.98px)").matches;
+  const installed = wallets.some((w) => w.readyState === WalletReadyState.Installed);
+  return phone && !installed;
+}
+
+export function Checkout({ item, testPriceUsd, header }: Props) {
   // Wallet state lives in the browser, so this part renders on the client only.
   use(browser("Wallet connection state only exists in the browser."));
   const { publicKey } = useWallet();
+  const { setVisible } = useWalletModal();
+  const noWalletOnPhone = useNoWalletOnPhone();
   const [packageValue, setPackageValue] = useState(item.bitrefill.packages[0]);
   const { currency } = item.bitrefill;
   const charge: Charge = testPriceUsd != null ? { value: testPriceUsd, currency: "USD" } : { value: packageValue, currency };
@@ -33,106 +53,147 @@ export function Checkout({ item, testPriceUsd }: Props) {
   const order = useFulfil();
   const paid = payment.state.step === "paid" ? payment.state : null;
   const { fulfil } = order;
+  const [selectedRow, setSelectedRow] = useState<PayRow | null>(null);
   // Payment received: create the order and move to its page.
   useEffect(() => {
     if (paid) void fulfil({ signature: paid.signature, reference: paid.prep.reference });
   }, [paid, fulfil]);
 
+  const summary = (
+    <Reveal>
+      <Ticket
+        brand={tileBrand(item)}
+        title={item.name}
+        subtitle={item.cardLabel}
+        stub={
+          <StubField label="Slice">
+            <span className="cashback-line">
+              You get back <span className="accent">{formatMoney(cashbackValue(packageValue), currency, { cents: true })}</span> of {item.stock.company} stock
+            </span>
+          </StubField>
+        }
+      >
+        <TicketPrice caption="Card value">
+          <CountUp key={packageValue} value={packageValue} format={(n) => formatMoney(Math.round(n), currency)} />
+        </TicketPrice>
+      </Ticket>
+    </Reveal>
+  );
+
+  const payPanel = publicKey ? (
+    <PaymentPanel
+      state={payment.state}
+      canPay={!!selectedRow}
+      payLabel={selectedRow ? `Pay with ${selectedRow.symbol}` : "Choose a token"}
+      estimate={selectedRow ? `${formatTokenAmount(selectedRow.cost)} ${selectedRow.symbol}` : null}
+      onPay={() => selectedRow && payment.pay({ item: item.id, package: packageValue, mint: selectedRow.mint })}
+      onRecheck={payment.recheck}
+      fulfil={order.state}
+      onRetryFulfil={() => paid && fulfil({ signature: paid.signature, reference: paid.prep.reference })}
+    />
+  ) : noWalletOnPhone ? (
+    <OpenInWallet />
+  ) : (
+    <section className="pay grain">
+      <div className="flex items-center gap-3">
+        <span className="flex-1 pl-2 text-sm text-[var(--grey-200)]">Connect a wallet to pay.</span>
+        <button type="button" className="btn btn-light" onClick={() => setVisible(true)}>
+          Connect wallet
+        </button>
+      </div>
+    </section>
+  );
+
   return (
-    <div className="flex flex-col gap-6">
-      <PackagePicker
-        packages={item.bitrefill.packages}
-        currency={currency}
-        value={packageValue}
-        onChange={(value) => {
-          setPackageValue(value);
-          if (payment.state.step === "error") payment.reset();
-        }}
-        disabled={locked}
-      />
+    <div className="grid gap-8 min-[720px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] min-[720px]:gap-12">
+      <div className="flex min-w-0 flex-col gap-7">
+        {header}
 
-      {!paid && order.state.step === "working" && (
-        <p className="resume-order">Getting your card for your earlier payment...</p>
-      )}
-      {!paid && order.state.step === "error" && (
-        <p className="resume-order" role="alert">
-          {order.state.message}
-        </p>
-      )}
-
-      <div className="price-summary flex flex-col gap-1">
-        <p>List price: {formatMoney(packageValue, currency, { cents: true })}</p>
-        {testPriceUsd != null && (
-          <p className="test-price font-semibold">Test price: {formatMoney(testPriceUsd, "USD", { cents: true })}</p>
+        {!paid && order.state.step === "working" && (
+          <p className="resume-order body-dark text-sm">Getting your card for your earlier payment...</p>
         )}
+        {!paid && order.state.step === "error" && (
+          <p className="resume-order body-dark text-sm" role="alert">
+            {order.state.message}
+          </p>
+        )}
+
+        <PackagePicker
+          packages={item.bitrefill.packages}
+          currency={currency}
+          value={packageValue}
+          onChange={(value) => {
+            setPackageValue(value);
+            if (payment.state.step === "error") payment.reset();
+          }}
+          disabled={locked}
+        />
+
+        <div className="price-summary body-dark flex flex-col gap-1 text-[15px]">
+          <p>List price: {formatMoney(packageValue, currency, { cents: true })}</p>
+          {testPriceUsd != null && (
+            <p className="test-price font-semibold text-[var(--off-white)]">Test price: {formatMoney(testPriceUsd, "USD", { cents: true })}</p>
+          )}
+        </div>
+
+        <section className="flex flex-col gap-3">
+          <h2 className="label-dark">Pay with</h2>
+          {publicKey ? (
+            <ConnectedTokens
+              key={publicKey.toBase58()}
+              address={publicKey.toBase58()}
+              charge={charge}
+              payment={payment}
+              onSelected={setSelectedRow}
+            />
+          ) : (
+            <div className="connect-prompt flex flex-col items-start gap-3 rounded-3xl border border-white/15 p-5">
+              <p className="body-dark">Connect a wallet to see which of your tokens can pay for this card.</p>
+              <button type="button" className="btn btn-light btn-sm" onClick={() => setVisible(true)}>
+                Connect wallet
+              </button>
+            </div>
+          )}
+        </section>
+
+        <div className="phone-only">{summary}</div>
       </div>
 
-      {publicKey ? (
-        <ConnectedCheckout
-          key={publicKey.toBase58()}
-          address={publicKey.toBase58()}
-          item={item}
-          packageValue={packageValue}
-          charge={charge}
-          payment={payment}
-          fulfil={order.state}
-          onRetryFulfil={() => paid && fulfil({ signature: paid.signature, reference: paid.prep.reference })}
-        />
-      ) : (
-        <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold">Pay with</h2>
-          <div className="connect-prompt flex flex-col items-start gap-3 rounded-lg border border-foreground/15 p-4">
-            <p>Connect a wallet to see which of your tokens can pay for this card.</p>
-            <ConnectWalletButton />
-          </div>
-        </section>
-      )}
-
-      <p className="cashback-line">
-        You get back {formatMoney(cashbackValue(packageValue), currency, { cents: true })} of {item.stock.company} stock
-      </p>
+      <div className="flex min-w-0 flex-col gap-4">
+        <div className="desktop-only">{summary}</div>
+        <div className="dock">{payPanel}</div>
+      </div>
     </div>
   );
 }
 
-type ConnectedProps = {
+type TokensProps = {
   address: string;
-  item: CatalogueItem;
-  packageValue: number;
   charge: Charge;
   payment: ReturnType<typeof usePayment>;
-  fulfil: ReturnType<typeof useFulfil>["state"];
-  onRetryFulfil: () => void;
+  onSelected: (row: PayRow | null) => void;
 };
 
-function ConnectedCheckout({
-  address,
-  item,
-  packageValue,
-  charge,
-  payment: { state: payment, pay, recheck, reset },
-  fulfil,
-  onRetryFulfil,
-}: ConnectedProps) {
+function ConnectedTokens({ address, charge, payment: { state: payment, reset }, onSelected }: TokensProps) {
   const { state: tokens, retry } = useWalletTokens(address);
   const [chosen, setChosen] = useState<string | null>(null);
   const locked = isPaymentLocked(payment);
 
   let body: ReactNode;
-  let selectedRow = null;
+  let selectedRow: PayRow | null = null;
   if (tokens.status === "loading") {
-    body = <p className="text-foreground/60">Loading your tokens...</p>;
+    body = <p className="body-dark">Loading your tokens...</p>;
   } else if (tokens.status === "error") {
     body = (
       <div className="flex flex-col items-start gap-2">
-        <p>{tokens.message}</p>
-        <button type="button" onClick={retry} className="underline">
+        <p className="body-dark">{tokens.message}</p>
+        <button type="button" onClick={retry} className="link-under">
           Try again
         </button>
       </div>
     );
   } else if (tokens.data.tokens.length === 0) {
-    body = <p>No tokens worth at least {formatMoney(tokens.data.minValueUsd, "USD")} with a known price in this wallet.</p>;
+    body = <p className="body-dark">No tokens worth at least {formatMoney(tokens.data.minValueUsd, "USD")} with a known price in this wallet.</p>;
   } else {
     const { rows, suggested } = buildRows(tokens.data, charge);
     selectedRow = rows.find((r) => r.key === chosen && r.affordable) ?? rows.find((r) => r.key === suggested) ?? null;
@@ -141,6 +202,7 @@ function ConnectedCheckout({
         rows={rows}
         suggested={suggested}
         selected={selectedRow?.key ?? null}
+        charge={charge}
         onSelect={(key) => {
           setChosen(key);
           if (payment.step === "error") reset();
@@ -150,21 +212,13 @@ function ConnectedCheckout({
     );
   }
 
-  return (
-    <>
-      <section className="flex flex-col gap-3">
-        <h2 className="text-lg font-semibold">Pay with</h2>
-        {body}
-      </section>
-      <PaymentPanel
-        state={payment}
-        canPay={!!selectedRow}
-        payLabel={selectedRow ? `Pay with ${selectedRow.symbol}` : "Choose a token"}
-        onPay={() => selectedRow && pay({ item: item.id, package: packageValue, mint: selectedRow.mint })}
-        onRecheck={recheck}
-        fulfil={fulfil}
-        onRetryFulfil={onRetryFulfil}
-      />
-    </>
-  );
+  const selectedKey = selectedRow?.key ?? null;
+  const selectedCost = selectedRow?.cost ?? null;
+  useEffect(() => {
+    onSelected(selectedRow);
+    // Report only when the selection or its cost changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedKey, selectedCost, onSelected]);
+
+  return <>{body}</>;
 }

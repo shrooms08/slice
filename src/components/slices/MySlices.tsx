@@ -5,7 +5,7 @@ import { browser } from "react-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
 import type { ApiError, SlicesResponse } from "@/lib/api-types";
 import { ConnectWalletButton } from "@/components/wallet/ConnectWalletButton";
-import { SlicesView } from "./SlicesView";
+import { SlicesPanel, SlicesView } from "./SlicesView";
 
 type State = { status: "loading" } | { status: "ready"; data: SlicesResponse } | { status: "error"; message: string };
 
@@ -16,10 +16,16 @@ export function MySlices() {
   const address = publicKey?.toBase58() ?? null;
   if (!address) {
     return (
-      <div className="flex flex-col items-start gap-3 rounded-lg border border-foreground/15 p-4">
-        <p>Connect your wallet to see your slices.</p>
-        <ConnectWalletButton />
-      </div>
+      <SlicesPanel>
+        <div className="flex flex-col items-start gap-7">
+          <p className="t-h2">
+            My Slices.
+            <br />
+            <span className="muted-dark">Connect your wallet to see your slices.</span>
+          </p>
+          <ConnectWalletButton />
+        </div>
+      </SlicesPanel>
     );
   }
   return <WalletSlices key={address} address={address} />;
@@ -40,7 +46,22 @@ function WalletSlices({ address }: { address: string }) {
     return () => controller.abort();
   }, [address]);
 
-  if (state.status === "loading") return <p className="text-foreground/60">Loading your slices...</p>;
-  if (state.status === "error") return <p role="alert">{state.message}</p>;
+  if (state.status === "loading")
+    return (
+      <SlicesPanel>
+        <p className="body-dark flex items-center gap-3 text-[17px]">
+          <span className="spinner" aria-hidden />
+          Loading your slices...
+        </p>
+      </SlicesPanel>
+    );
+  if (state.status === "error")
+    return (
+      <SlicesPanel>
+        <p role="alert" className="text-[17px]">
+          {state.message}
+        </p>
+      </SlicesPanel>
+    );
   return <SlicesView holdings={state.data.holdings} orders={state.data.orders} />;
 }

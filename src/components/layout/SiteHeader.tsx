@@ -1,29 +1,25 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { Logo } from "@/components/brand/Logo";
 import { HeaderWallet } from "@/components/wallet/HeaderWallet";
+import { NavLinkList, NavLinks } from "./NavLinks";
 
+/** Floating glass pill nav, sticky at the top, over the first panel. */
 export function SiteHeader() {
   return (
-    <header className="site-header flex flex-wrap items-center justify-between gap-3 border-b border-foreground/10 px-4 py-3 sm:px-6">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-        <Link href="/" className="text-xl font-semibold">
-          Slice
+    <div className="nav-wrap site-header">
+      <header className="nav grain">
+        <Link href="/" aria-label="Slice home" className="nav-logo">
+          <Logo navTarget />
         </Link>
-        <nav aria-label="Main" className="site-nav flex gap-4 text-sm">
-          <Link href="/" className="hover:underline">
-            Shop
-          </Link>
-          <Link href="/slices" className="hover:underline">
-            My Slices
-          </Link>
-          <Link href="/demo" className="hover:underline">
-            Demo
-          </Link>
-        </nav>
-      </div>
-      <Suspense fallback={<div className="h-12" aria-hidden />}>
-        <HeaderWallet />
-      </Suspense>
-    </header>
+        <Suspense fallback={<NavLinkList path={null} />}>
+          <NavLinks />
+        </Suspense>
+        <div className="flex-1" />
+        <Suspense fallback={<div className="h-11 w-11" aria-hidden />}>
+          <HeaderWallet />
+        </Suspense>
+      </header>
+    </div>
   );
 }

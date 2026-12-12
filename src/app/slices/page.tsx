@@ -1,13 +1,20 @@
 import { Suspense } from "react";
 import { MySlices } from "@/components/slices/MySlices";
+import { SlicesPanel } from "@/components/slices/SlicesView";
 
 export default function SlicesPage() {
   return (
-    <main className="my-slices mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-10">
-      <h1 className="text-3xl font-semibold">My Slices</h1>
-      <Suspense fallback={<p className="text-foreground/60">Loading your slices...</p>}>
+    <>
+      <h1 className="sr-only">My Slices</h1>
+      <Suspense
+        fallback={
+          <SlicesPanel>
+            <p className="body-dark text-[17px]">Loading your slices...</p>
+          </SlicesPanel>
+        }
+      >
         <MySlices />
       </Suspense>
-    </main>
+    </>
   );
 }

@@ -3,16 +3,16 @@
 // Onchain (by mint) prices come from CoinGecko's GeckoTerminal data, so they credit it too.
 export function CoinGeckoAttribution({ onchain = false }: { onchain?: boolean }) {
   return (
-    <p className="coingecko-attribution text-xs text-foreground/60">
+    <p className="coingecko-attribution credit">
       Data provided by{" "}
-      <a href="https://www.coingecko.com" target="_blank" rel="noopener" className="underline">
+      <a href="https://www.coingecko.com" target="_blank" rel="noopener">
         CoinGecko
       </a>
       {onchain && (
         <>
           {" "}
           · Onchain token prices by{" "}
-          <a href="https://www.geckoterminal.com" target="_blank" rel="noopener" className="underline">
+          <a href="https://www.geckoterminal.com" target="_blank" rel="noopener">
             GeckoTerminal
           </a>
         </>

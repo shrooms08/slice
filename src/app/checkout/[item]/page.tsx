@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { CATALOGUE, findItem, type CatalogueItem } from "@/lib/catalogue";
@@ -16,25 +15,27 @@ export default async function CheckoutPage({ params }: PageProps<"/checkout/[ite
   const item = findItem(id);
   if (!item) notFound();
 
+  const header = (
+    <header className="flex flex-col gap-3">
+      <h1 className="t-h1">{item.name}</h1>
+      <p className="text-[clamp(18px,1.8cqw,22px)]">{item.cardLabel}</p>
+      {item.checkoutNote && <p className="checkout-note body-dark text-[15px]">{item.checkoutNote}</p>}
+    </header>
+  );
+
   return (
-    <main className="checkout mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-10">
-      <Link href="/" className="text-sm text-foreground/60 underline">
-        Back to shop
-      </Link>
-      <header className="flex flex-col gap-1">
-        <h1 className="text-3xl font-semibold">{item.name}</h1>
-        <p className="text-foreground/60">{item.cardLabel}</p>
-        {item.checkoutNote && <p className="checkout-note">{item.checkoutNote}</p>}
-      </header>
-      <Suspense fallback={<p className="text-foreground/60">Loading checkout...</p>}>
-        <CheckoutWithMode item={item} />
-      </Suspense>
-    </main>
+    <section className="checkout panel panel-dark panel-first grain">
+      <div className="inner">
+        <Suspense fallback={<div className="flex flex-col gap-4">{header}<p className="body-dark">Loading checkout...</p></div>}>
+          <CheckoutWithMode item={item} header={header} />
+        </Suspense>
+      </div>
+    </section>
   );
 }
 
 // TEST_MODE is read per request so the checkout always shows what the server will charge.
-async function CheckoutWithMode({ item }: { item: CatalogueItem }) {
+async function CheckoutWithMode({ item, header }: { item: CatalogueItem; header: React.ReactNode }) {
   await connection();
-  return <Checkout item={item} testPriceUsd={isTestMode() ? TEST_PRICE_USD : null} />;
+  return <Checkout item={item} testPriceUsd={isTestMode() ? TEST_PRICE_USD : null} header={header} />;
 }
