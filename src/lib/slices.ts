@@ -48,12 +48,21 @@ export type Headline = { text: string; basis: string | null };
  * The plain headline for an item held. GTA 6: share of one copy at its price. Subscriptions:
  * months of the service at a typical monthly plan price (in the plan's own currency).
  */
-export function headline(item: Pick<CatalogueItem, "slice" | "stock">, value: { usd: number; eur: number }): Headline {
+export function headline(item: Pick<CatalogueItem, "slice" | "stock" | "bitrefill">, value: { usd: number; eur: number }): Headline {
   const s = item.slice;
   const inCurrency = (c: Currency) => (c === "USD" ? value.usd : value.eur);
   if (s.kind === "product") {
     const share = (inCurrency(s.currency) / s.price) * 100;
     return { text: `Your ${item.stock.company} slice is worth ${percent(share)} of a copy of ${s.product}`, basis: null };
+  }
+  if (s.kind === "card") {
+    // A share of the card's smallest denomination, in the card's own currency.
+    const smallest = Math.min(...item.bitrefill.packages);
+    const share = (inCurrency(item.bitrefill.currency) / smallest) * 100;
+    const face = Number.isInteger(smallest)
+      ? new Intl.NumberFormat("en-US", { style: "currency", currency: item.bitrefill.currency, maximumFractionDigits: 0 }).format(smallest)
+      : money(smallest, item.bitrefill.currency);
+    return { text: `Your ${item.stock.company} slice is worth ${percent(share)} of a ${face} ${s.brand} card`, basis: null };
   }
   const m = inCurrency(s.currency) / s.monthlyPrice;
   return {

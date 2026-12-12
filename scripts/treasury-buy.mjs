@@ -4,7 +4,7 @@
 //   npm run treasury:buy -- <item> <usdc-amount> --yes
 //   e.g. npm run treasury:buy -- gta-6 5 --yes      (buys about $5 of Take-Two stock)
 import { AddressLookupTableAccount, PublicKey, TransactionInstruction } from "@solana/web3.js";
-import { findItem } from "../src/lib/catalogue.ts";
+import { CATALOGUE, findItem } from "../src/lib/catalogue.ts";
 import {
   ata,
   buildAndSign,
@@ -20,7 +20,7 @@ import { connection, fail, loadEnv, requireEnv, sliceKeypair, solscanTx } from "
 const args = process.argv.slice(2).filter((a) => a !== "--yes");
 const confirmed = process.argv.includes("--yes");
 const [itemId, usdcText] = args;
-const usage = "Usage: npm run treasury:buy -- <item> <usdc-amount> --yes   (items: gta-6, netflix, apple, amazon, google-play)";
+const usage = `Usage: npm run treasury:buy -- <item> <usdc-amount> --yes   (items: ${CATALOGUE.map((i) => i.id).join(", ")})`;
 if (!itemId || !usdcText) fail(usage);
 const item = findItem(itemId);
 if (!item) fail(`Unknown item "${itemId}". ${usage}`);

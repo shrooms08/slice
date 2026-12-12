@@ -10,11 +10,35 @@ Demo video: _link coming soon_
 
 ## What Slice does
 
-1. **Pick a card.** GTA 6 (paid as a $80 US Xbox card), Netflix, Apple, Amazon or Google Play.
+1. **Pick a card.** 15 gift cards (see [Catalogue](#catalogue)), from GTA 6 (paid as a $80 US Xbox card) to Nike, Roblox and Southwest Airlines.
 2. **Pay with any token in your Solana wallet.** Slice lists what your wallet can pay with, suggests one, and shows the exact amount before you approve.
 3. **One transaction.** Your token is swapped to USDC through Jupiter and paid to Slice in a single signed transaction. Slice verifies it on-chain.
-4. **Get your card.** Slice buys the gift card from Bitrefill. You reveal the code by signing a free message with the wallet that paid, then **redeem it on the service yourself** (Xbox, Netflix, Apple, Amazon or Google Play).
-5. **Get your slice.** Slice sends 5% of what you paid back to your wallet as a tokenized stock of the company behind the card (Take-Two, Netflix, Apple, Amazon, Alphabet). Track it in **My Slices**; hold it, send it or sell it on Jupiter.
+4. **Get your card.** Slice buys the gift card from Bitrefill. You reveal the code by signing a free message with the wallet that paid, then **redeem it on the service yourself** (Xbox, Netflix, Nike and so on).
+5. **Get your slice.** Slice sends 5% of what you paid back to your wallet as a tokenized stock of the company behind the card (Take-Two for GTA 6, Microsoft for Xbox credit, Nike for Nike, and so on). Track it in **My Slices**; hold it, send it or sell it on Jupiter.
+
+## Catalogue
+
+15 cards. Each card is a brand the stock's company owns, sold by Bitrefill in stock with fixed denominations, and each stock token has a CoinGecko price and at least $1,000 of on-chain pool liquidity. Gift cards are region-locked: buy the region where you will redeem.
+
+| Card | Category | Region | Cashback in | Token |
+| --- | --- | --- | --- | --- |
+| GTA 6 (US Xbox card) | Gaming | US | Take-Two | TTWO |
+| Netflix | Streaming | Europe | Netflix | NFLXx |
+| Apple | Shopping | Germany | Apple | AAPLx |
+| Amazon.de | Shopping | Germany | Amazon | AMZNx |
+| Google Play | Other | Germany | Alphabet | GOOGLx |
+| Xbox credit (US Xbox card) | Gaming | US | Microsoft | MSFTx |
+| Meta Quest | Gaming | Germany | Meta | META |
+| GameStop | Gaming | US | GameStop | GMEx |
+| Roblox | Gaming | Europe | Roblox | RBLX |
+| Nike | Shopping | Germany | Nike | NKE |
+| lululemon | Shopping | US | lululemon | LULU |
+| 1-800-Flowers.com | Shopping | US | 1-800-Flowers | FLWS |
+| Krispy Kreme | Food and drink | US | Krispy Kreme | DNUT |
+| Southwest Airlines | Travel | US | Southwest Airlines | LUV |
+| AMC Theatres | Other | US | AMC Entertainment | AMC |
+
+The list comes from `npm run catalogue:discover` (read-only): it lists the tokenized stocks with a Solana mint in CoinGecko's xStocks and Backpack categories, pairs each with its company's own consumer brand on Bitrefill, and checks stock, currency, price, liquidity and the mint on mainnet. `npm run gate:check -- --catalogue` re-checks every item. The first five are the Featured row.
 
 ## Try it in two minutes
 
@@ -31,7 +55,7 @@ All calls go from the server to the CoinGecko Pro API (`pro-api.coingecko.com`) 
 
 | Endpoint | What it powers on screen | Cache |
 | --- | --- | --- |
-| `GET /simple/price` (SOL and the five stock tokens, USD and EUR, 24h change) | SOL values in the wallet list; stock prices; **My Slices** totals in USD and EUR with 24h change; the **cashback amount** (5% of the USD paid, converted to stock tokens at this price); the EUR/USD rate | 60 s |
+| `GET /simple/price` (SOL and every catalogue stock token, USD and EUR, 24h change) | SOL values in the wallet list; stock prices; **My Slices** totals in USD and EUR with 24h change; the **cashback amount** (5% of the USD paid, converted to stock tokens at this price); the EUR/USD rate | 60 s |
 | `GET /onchain/simple/networks/solana/token_price/{addresses}` (price, 24h change, pool reserves) | **Wallet token values** and the amount you pay for every SPL and Token-2022 token; the **Suggested** token (the affordable token with the best 24h change); an onchain cross-check of the stock price before cashback is sent. Pools under $1,000 of reserves are ignored | 60 s |
 | `GET /onchain/networks/solana/tokens/multi/{addresses}` | Token **names, symbols, decimals and icons** (`image_url`) in the "Pay with" list | 24 h |
 | `GET /coins/markets` (`image`) | **Token icons**: the stock icons on tickets, the order page, My Slices and the floating objects, plus SOL and the demo's sample tokens | 24 h |
@@ -94,7 +118,8 @@ The project started on **9 December 2026**; the first commit is "Gate checks for
 
 ## Known limits
 
-- **Gift cards are region-locked:** the Netflix, Apple, Amazon and Google Play cards are eurozone cards; GTA 6 is a US Xbox card.
+- **Gift cards are region-locked:** each tile shows its region (Germany, Europe or US); see [Catalogue](#catalogue).
+- **Cashback for a stock the treasury does not hold yet is sent later.** The card is delivered at once; the order shows "cashback pending" until the Slice wallet holds that stock token, then `npm run cashback:retry` sends it. `npm run treasury:status` lists the unfunded tokens and the `treasury:buy` commands that fund them.
 - **You redeem the code yourself** on the service.
 - **Cashback is funded by Slice** from a small treasury, at a 5% promotional rate, in this hackathon build.
 - **Real card purchases are built and simulated but switched off.** Test mode uses Bitrefill's test product.
@@ -109,7 +134,7 @@ The project started on **9 December 2026**; the first commit is "Gate checks for
 
 - **The Slice card:** pay any merchant directly and get stock back in the company you paid.
 - **Supplier-funded cashback** instead of a Slice treasury.
-- **More regions and brands.**
+- **More regions and brands** (up to 24 in this build's catalogue).
 - **In-app selling** of slices.
 
 <!-- product-images:start -->

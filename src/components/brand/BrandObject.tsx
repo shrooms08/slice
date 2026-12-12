@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef } from "react";
 import Link from "next/link";
-import { ITEM_OBJECT, ObjectArt, ObjectDefs, ObjectSilhouette, paintFor, type ObjectKind } from "./objects";
+import { objectFor, ObjectArt, ObjectDefs, ObjectSilhouette, paintFor, type ObjectKind } from "./objects";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MAX_RIPPLES = 6;
@@ -29,7 +29,7 @@ type Props = {
  * and slides its stub out; the second tap follows the link. Reduced motion: static.
  */
 export function BrandObject({ itemId, label, href, variant = "tile", kind: kindOverride, className = "" }: Props) {
-  const kind = kindOverride ?? ITEM_OBJECT[itemId] ?? "play";
+  const kind = kindOverride ?? objectFor(itemId);
   const uid = `o${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const grid = variant === "icon" ? 7 : 4;
   const paint = paintFor(uid, grid);

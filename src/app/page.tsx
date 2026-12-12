@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { CATALOGUE } from "@/lib/catalogue";
+import { CATALOGUE, FEATURED_IDS } from "@/lib/catalogue";
 import { CheckoutPreview } from "@/components/shop/CheckoutPreview";
 import { HowItWorks } from "@/components/shop/HowItWorks";
+import { ShopBrowser } from "@/components/shop/ShopBrowser";
 import { ShopTicket } from "@/components/shop/ShopTicket";
 import { HeroFloatsDesktop, HeroFloatsPhone, HeroFloatsTablet } from "@/components/brand/FloatingObject";
 import { Hero3DLayer } from "@/components/brand/Hero3DLayer";
@@ -10,8 +11,8 @@ import { Reveal } from "@/components/ui/motion";
 
 // Shop (home): hero, how it works, the cards. Phone first.
 export default function ShopPage() {
-  const featured = CATALOGUE.find((item) => item.featured)!;
-  const others = CATALOGUE.filter((item) => !item.featured);
+  // The Featured row: the original five, GTA 6 first (FEATURED_IDS order).
+  const [featured, ...others] = FEATURED_IDS.map((id) => CATALOGUE.find((item) => item.id === id)!);
   return (
     <>
       <section className="shop-hero panel panel-dark panel-first grain relative">
@@ -56,9 +57,10 @@ export default function ShopPage() {
             <br />
             <span className="muted-dark">Each with a slice.</span>
           </h2>
+          <h3 className="t-h3">Featured</h3>
           <div className="grid gap-5 min-[720px]:grid-cols-3">
-            {/* The featured ticket spans the full height of the two rows beside it. */}
-            <div className="desktop-only h-full">
+            {/* The featured ticket spans the full height of the two rows beside it (one column on a phone). */}
+            <div className="h-full">
               <Reveal className="h-full">
                 <ShopTicket item={featured} tag="Featured" fill />
               </Reveal>
@@ -71,6 +73,8 @@ export default function ShopPage() {
               ))}
             </div>
           </div>
+          <h3 className="t-h3 mt-6">All cards</h3>
+          <ShopBrowser />
         </div>
       </section>
       <div className="dock phone-only">

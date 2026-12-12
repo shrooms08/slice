@@ -13,7 +13,9 @@
     "cashback:retry": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/cashback-retry.mjs",
     "images:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/images-check.mjs",
     "images:readme": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/images-readme.mjs",
-    "art:topo": "node scripts/topo-art.mjs"
+    "art:topo": "node scripts/topo-art.mjs",
+    "catalogue:discover": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/catalogue-discover.mjs",
+    "gate:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gate-check.mjs"
   },
   "dependencies": {
     "@solana/wallet-adapter-base": "^0.9.28",

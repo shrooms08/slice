@@ -125,6 +125,36 @@ test("cashback_pending when the Slice wallet is short; the card is still deliver
   assert.equal(redemption.instructions, "Redeem at example.com");
 });
 
+test("unfunded stock token: cashback_pending, then cashback:retry sends it once the treasury holds the stock", async () => {
+  const store = new OrderStore(new MemoryRedis());
+  const { orderId } = await claimOrder(store, draft());
+  // The treasury holds none of this stock: the real pre-send check blocks the transfer.
+  const unfunded = { stockBalanceRaw: 0n, amountRaw: 4n, solLamports: 2_000_000, requirementLamports: 2_000_000, transferHookProgram: null, paused: false };
+  let treasury = unfunded;
+  const d = deps(store, {
+    sendCashback: async (order) => {
+      const blocker = cashbackBlocker(treasury);
+      return blocker
+        ? { status: "pending", cashback: { ...order.cashback, pendingReason: blocker } }
+        : { status: "sent", cashback: { ...order.cashback, pendingReason: undefined, signature: "cb-sig", sentAt: new Date().toISOString() } };
+    },
+  });
+  const first = await processOrder(orderId, d);
+  assert.equal(first?.status, "cashback_pending");
+  assert.match(first?.cashback.pendingReason ?? "", /does not hold enough of this stock/);
+  // What npm run cashback:retry lists:
+  assert.deepEqual(await store.idsWithStatus("cashback_pending"), [orderId]);
+
+  // Without the retry flag, a normal re-process leaves it pending.
+  assert.equal((await processOrder(orderId, d))?.status, "cashback_pending");
+
+  // treasury:buy funds the token; cashback:retry calls processOrder with retryCashback.
+  treasury = { ...unfunded, stockBalanceRaw: 1_000n };
+  const retried = await processOrder(orderId, d, { retryCashback: true });
+  assert.equal(retried?.status, "cashback_sent");
+  assert.deepEqual(await store.idsWithStatus("cashback_pending"), []);
+});
+
 test("refund_due when the card purchase fails after payment", async () => {
   const store = new OrderStore(new MemoryRedis());
   const { orderId } = await claimOrder(store, draft());

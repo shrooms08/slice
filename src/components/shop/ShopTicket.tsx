@@ -7,9 +7,10 @@ import { CountUp } from "@/components/ui/motion";
 import { StockIcon } from "@/components/ui/TokenIcon";
 import { StubField, Ticket, TicketPrice } from "@/components/ui/Ticket";
 
-/** The card's brand. GTA 6 sells an Xbox card, so its card brand is Xbox. */
+/** The card's brand. GTA 6 and Xbox credit sell an Xbox card, so their card brand is Xbox. */
 export function tileBrand(item: CatalogueItem): string {
-  return item.id === "gta-6" ? "Xbox" : item.name;
+  if (item.id === "gta-6") return "Xbox";
+  return item.slice.kind === "card" ? item.slice.brand : item.name;
 }
 
 /** Accessible name for an item's object, e.g. "Xbox gift card". */
@@ -31,7 +32,7 @@ export function ShopTicket({ item, tag, fill = false }: { item: CatalogueItem; t
       itemId={item.id}
       label={objectLabel(item)}
       title={item.name}
-      subtitle={featured ? item.cardLabel : "Gift card"}
+      subtitle={featured ? item.cardLabel : `Gift card · ${item.region}`}
       tag={tag}
       barcode={featured}
       stub={

@@ -5,16 +5,37 @@ import type { ReactNode } from "react";
 // stubs: three dot tones (dim, mid, bright) on a square grid, and dotted outlines.
 // Coordinates are in a 160 x 100 box.
 
-export type ObjectKind = "controller" | "tv" | "phone" | "parcel" | "play" | "disc";
+import { CATALOGUE, type Category } from "@/lib/catalogue";
 
-/** Which object stands for which catalogue item. */
+export type ObjectKind = "controller" | "tv" | "phone" | "parcel" | "play" | "disc" | "bag" | "cup" | "suitcase" | "ticket";
+
+/** Which object stands for which catalogue item. Items not listed use their category's object. */
 export const ITEM_OBJECT: Record<string, ObjectKind> = {
   "gta-6": "controller",
   netflix: "tv",
   apple: "phone",
   amazon: "parcel",
   "google-play": "play",
+  "amc-theatres": "ticket",
 };
+
+/** The object for each category, for items without one of their own. */
+const CATEGORY_OBJECT: Record<Category, ObjectKind> = {
+  Gaming: "controller",
+  Streaming: "tv",
+  Shopping: "bag",
+  "Food and drink": "cup",
+  Travel: "suitcase",
+  Other: "play",
+};
+
+/** The object drawn for a catalogue item: its own, else its category's, else the play button. */
+export function objectFor(itemId: string): ObjectKind {
+  const own = ITEM_OBJECT[itemId];
+  if (own) return own;
+  const item = CATALOGUE.find((i) => i.id === itemId);
+  return item ? CATEGORY_OBJECT[item.category] : "play";
+}
 
 /** The floating objects: the same set, except GTA 6 floats as a plain game disc. */
 export const FLOAT_OBJECT: Record<string, ObjectKind> = { ...ITEM_OBJECT, "gta-6": "disc" };
@@ -172,6 +193,83 @@ const DRAWINGS: Record<ObjectKind, Drawing> = {
         <circle cx="80" cy="50" r="33" {...p.line} />
         <path d="M72 36L72 64L96 50Z" fill={p.bright} stroke={p.bright} strokeWidth="7" strokeLinejoin="round" />
       </>
+    ),
+  },
+  // A paper shopping bag: a slightly tapered body, a folded top edge, two rope handles.
+  bag: {
+    silhouette: (
+      <>
+        <path d="M50 34H110L116 90H44Z" />
+        <path d="M64 34C64 20 70 14 80 14C90 14 96 20 96 34H92C92 22 88 18 80 18C72 18 68 22 68 34Z" />
+      </>
+    ),
+    art: (p) => (
+      <>
+        <path d="M64 36C64 20 70 14 80 14C90 14 96 20 96 36" {...p.line} />
+        <path d="M50 34H110L116 90H44Z" fill={p.mid} />
+        <path d="M50 34H110L111.2 45H48.8Z" fill={p.bright} />
+        <path d="M100 34H110L116 90H106Z" fill={p.dim} />
+        <path d="M50 34H110L116 90H44Z" {...p.line} />
+        <circle cx="64" cy="40" r="2.2" fill={p.dim} />
+        <circle cx="96" cy="40" r="2.2" fill={p.dim} />
+        <path d="M58 76H86" {...p.line} opacity="0.5" />
+      </>
+    ),
+  },
+  // A takeaway cup: a lid, a tapered body, a sleeve band, and steam above.
+  cup: {
+    silhouette: (
+      <>
+        <rect x="52" y="20" width="56" height="10" rx="4" />
+        <path d="M55 30H105L98 92H62Z" />
+      </>
+    ),
+    art: (p) => (
+      <>
+        <path d="M72 14C70 10 74 7 72 3M86 14C84 10 88 7 86 3" {...p.line} opacity="0.55" />
+        <path d="M55 30H105L98 92H62Z" fill={p.dim} />
+        <path d="M57.3 48H102.7L100.2 70H59.8Z" fill={p.mid} />
+        <rect x="52" y="20" width="56" height="10" rx="4" fill={p.bright} />
+        <rect x="52" y="20" width="56" height="10" rx="4" {...p.line} />
+        <path d="M55 30H105L98 92H62Z" {...p.line} />
+        <path d="M57.3 48H102.7M59.8 70H100.2" {...p.line} />
+      </>
+    ),
+  },
+  // A hard-shell suitcase on two wheels: a carry handle, ribbed shell, corner wheels.
+  suitcase: {
+    silhouette: (
+      <>
+        <rect x="42" y="28" width="76" height="58" rx="9" />
+        <path d="M66 28V18C66 15 68 13 71 13H89C92 13 94 15 94 18V28H89V19H71V28Z" />
+      </>
+    ),
+    art: (p) => (
+      <>
+        <path d="M68 28V18C68 16 69.5 15 71.5 15H88.5C90.5 15 92 16 92 18V28" {...p.line} />
+        <rect x="42" y="28" width="76" height="58" rx="9" fill={p.mid} />
+        <rect x="42" y="28" width="22" height="58" rx="9" fill={p.dim} />
+        <rect x="96" y="28" width="22" height="58" rx="9" fill={p.bright} opacity="0.85" />
+        <rect x="42" y="28" width="76" height="58" rx="9" {...p.line} />
+        <path d="M64 32V82M80 32V82M96 32V82" {...p.line} opacity="0.55" />
+        <circle cx="54" cy="91" r="4" fill={p.bright} />
+        <circle cx="106" cy="91" r="4" fill={p.bright} />
+      </>
+    ),
+  },
+  // An admission ticket with notched sides and a perforated stub. No text or marks.
+  ticket: {
+    silhouette: <path d="M30 28H130V44A6 6 0 0 0 130 56V72H30V56A6 6 0 0 0 30 44Z" transform="rotate(-8 80 50)" />,
+    art: (p) => (
+      <g transform="rotate(-8 80 50)">
+        <path d="M30 28H104V72H30V56A6 6 0 0 0 30 44Z" fill={p.mid} />
+        <path d="M104 28H130V44A6 6 0 0 0 130 56V72H104Z" fill={p.dim} />
+        <path d="M30 28H130V44A6 6 0 0 0 130 56V72H30V56A6 6 0 0 0 30 44Z" {...p.line} />
+        <path d="M104 31V69" {...p.line} />
+        <rect x="44" y="38" width="44" height="6" rx="3" fill={p.bright} />
+        <rect x="44" y="50" width="30" height="5" rx="2.5" fill={p.bright} opacity="0.7" />
+        <circle cx="117" cy="50" r="5" fill={p.bright} />
+      </g>
     ),
   },
 };

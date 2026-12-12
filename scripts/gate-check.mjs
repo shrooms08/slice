@@ -312,10 +312,80 @@ async function coingecko() {
 }
 
 // =====================================================================
+// CATALOGUE: every item in src/lib/catalogue.ts, all read-only
+// =====================================================================
+const MIN_POOL_RESERVE_USD = 1000; // same floor as src/lib/server/coingecko.ts
+
+async function catalogueCheck() {
+  section('Catalogue: every item');
+  const { CATALOGUE } = await import('../src/lib/catalogue.ts');
+  const { readMint, TOKEN_2022_PROGRAM_ID } = await import('../src/lib/orders/onchain.ts');
+  const { PublicKey } = await import('@solana/web3.js');
+  const { connection } = await import('./lib/common.mjs');
+  const conn = connection();
+
+  const ids = [...new Set(CATALOGUE.map((i) => i.stock.coingeckoId))];
+  const pr = await cg(`/simple/price?ids=${ids.map(encodeURIComponent).join(',')}&vs_currencies=usd`);
+  const reserves = {};
+  const mints = CATALOGUE.map((i) => i.stock.solanaMint);
+  for (let i = 0; i < mints.length; i += 30) {
+    const batch = mints.slice(i, i + 30);
+    const op = await cg(`/onchain/simple/networks/solana/token_price/${batch.join(',')}?include_total_reserve_in_usd=true`);
+    const tr = op.json?.data?.attributes?.total_reserve_in_usd ?? {};
+    for (const m of batch) {
+      const k = Object.keys(tr).find((x) => x.toLowerCase() === m.toLowerCase());
+      reserves[m] = k ? Number(tr[k]) : 0;
+    }
+  }
+
+  const failures = [];
+  for (const item of CATALOGUE) {
+    const problems = [];
+    // Bitrefill: the product exists, is in stock, in the item's currency, with every listed denomination.
+    const d = await br(`/products/${encodeURIComponent(item.bitrefill.productId)}`);
+    const p = d.json?.data;
+    if (!d.ok || !p) problems.push(`Bitrefill product ${item.bitrefill.productId}: ${d.error || 'missing'}`);
+    else {
+      if (!p.in_stock) problems.push('Bitrefill: out of stock');
+      if (p.currency !== item.bitrefill.currency) problems.push(`Bitrefill currency ${p.currency} != ${item.bitrefill.currency}`);
+      const values = new Set((p.packages || []).map((k) => Number(k.value)));
+      const missing = item.bitrefill.packages.filter((v) => !values.has(v));
+      if (missing.length) problems.push(`Bitrefill: no ${missing.join(', ')} package`);
+    }
+    // CoinGecko: a current price; onchain liquidity over the floor.
+    if (!pr.ok || !(pr.json?.[item.stock.coingeckoId]?.usd > 0)) problems.push(`CoinGecko: no price for ${item.stock.coingeckoId}`);
+    const liquidity = reserves[item.stock.solanaMint] ?? 0;
+    if (liquidity < MIN_POOL_RESERVE_USD) problems.push(`liquidity $${Math.round(liquidity)} < $${MIN_POOL_RESERVE_USD}`);
+    // Solana mainnet: the mint exists with the token program and decimals the catalogue states.
+    try {
+      const m = await readMint(conn, new PublicKey(item.stock.solanaMint));
+      const program = m.tokenProgram.equals(TOKEN_2022_PROGRAM_ID) ? 'token-2022' : 'token';
+      if (program !== item.stock.tokenProgram) problems.push(`token program ${program} != ${item.stock.tokenProgram}`);
+      if (m.decimals !== item.stock.decimals) problems.push(`decimals ${m.decimals} != ${item.stock.decimals}`);
+    } catch (e) {
+      problems.push(`mint not readable on mainnet: ${e.message}`);
+    }
+    const line = `${item.id.padEnd(14)} ${item.bitrefill.productId.padEnd(26)} ${item.stock.symbol.padEnd(7)} liquidity $${Math.round(liquidity).toLocaleString('en-US').padStart(10)}  ${problems.length ? 'FAIL: ' + problems.join('; ') : 'PASS'}`;
+    log(line);
+    if (problems.length) failures.push(item.id);
+  }
+  report.catalogue = failures.length ? `FAIL: ${failures.join(', ')}` : `PASS: all ${CATALOGUE.length} items`;
+  log(`\n${report.catalogue}`);
+  return failures.length === 0;
+}
+
+// =====================================================================
 async function main() {
   console.log('Slice gate check (read-only)');
+  // --catalogue: only the per-item catalogue checks (skips the original exploration sections).
+  if (process.argv.includes('--catalogue')) {
+    const ok = await catalogueCheck();
+    process.exit(ok ? 0 : 1);
+  }
   try { await bitrefill(); } catch (e) { report.brFatal = redact(e.stack || e.message); log('Bitrefill section crashed:', report.brFatal); }
   try { await coingecko(); } catch (e) { report.cgFatal = redact(e.stack || e.message); log('CoinGecko section crashed:', report.cgFatal); }
+  let catalogueOk = false;
+  try { catalogueOk = await catalogueCheck(); } catch (e) { report.catalogue = 'FAIL: ' + redact(e.stack || e.message); log('Catalogue section crashed:', report.catalogue); }
 
   console.log('\n\nGATE CHECK REPORT');
   console.log('=================');
@@ -333,7 +403,9 @@ async function main() {
   pr(7, 'SOL price');
   pr(8, 'Tokenized stocks (coin id + USD)');
   pr(9, 'Onchain fallback');
+  console.log(`10. Catalogue items: ${redact(report.catalogue ?? 'NOT RUN')}`);
   if (report.brFatal) console.log(`Bitrefill crash: ${report.brFatal}`);
   if (report.cgFatal) console.log(`CoinGecko crash: ${report.cgFatal}`);
+  process.exit(catalogueOk ? 0 : 1);
 }
 main();
