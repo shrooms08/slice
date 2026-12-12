@@ -63,11 +63,13 @@ export async function GET(request: NextRequest) {
     let priceSource: QuoteResponse["token"]["priceSource"];
     let pricedAt = coins.fetchedAt;
     let symbol: string | null = null;
+    let change24hPct: number | null = null;
 
     if (mint === WRAPPED_SOL_MINT) {
       price = priceIn(coins.prices[SOL_COIN_ID], currency);
       priceSource = "coin";
       symbol = "SOL";
+      change24hPct = coins.prices[SOL_COIN_ID].change24hPct;
     } else {
       const onchain = (await getOnchainPrices([mint])).get(mint);
       if (!onchain) {
@@ -81,6 +83,7 @@ export async function GET(request: NextRequest) {
       const usdPerUi = onchain.usd / mintInfo.uiMultiplier;
       price = currency === "USD" ? usdPerUi : usdPerUi * eurPerUsd(coins);
       priceSource = "onchain";
+      change24hPct = onchain.change24hPct;
       pricedAt = Math.min(pricedAt, onchain.fetchedAt);
       try {
         const info = (await getTokenInfo([mint])).get(mint);
@@ -93,7 +96,7 @@ export async function GET(request: NextRequest) {
     const body: QuoteResponse = {
       item: { id: item.id, name: item.name, cardLabel: item.cardLabel },
       package: { value: packageValue, currency },
-      token: { mint, symbol, decimals: mintInfo.decimals, uiMultiplier: mintInfo.uiMultiplier, price, priceSource },
+      token: { mint, symbol, decimals: mintInfo.decimals, uiMultiplier: mintInfo.uiMultiplier, price, priceSource, change24hPct },
       amount: tokenAmountFor(packageValue, price, mintInfo.decimals),
       cashback: {
         rate: CASHBACK_RATE,

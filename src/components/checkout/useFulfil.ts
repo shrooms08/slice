@@ -57,6 +57,12 @@ async function fulfilOnce(p: Pending): Promise<Outcome> {
       await new Promise((r) => setTimeout(r, FINALIZE_WAIT_MS));
       continue;
     }
+    if (res.status === 429) {
+      // Rate limited: wait as told, then keep going. The payment is safe meanwhile.
+      const wait = Math.min(Number(res.headers.get("Retry-After")) || 10, 60);
+      await new Promise((r) => setTimeout(r, wait * 1000));
+      continue;
+    }
     let body: { orderId: string } | ApiError | null = null;
     try {
       body = (await res.json()) as { orderId: string } | ApiError;

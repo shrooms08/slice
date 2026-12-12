@@ -39,3 +39,10 @@ export function formatPercent(value: number | null): string {
   const sign = value > 0 ? "+" : "";
   return `${sign}${value.toFixed(2)}%`;
 }
+
+/** Money that stays readable below one cent ("$0.0019" rather than "$0.00"). */
+export function formatMoneyPrecise(value: number, currency: Currency): string {
+  if (value === 0 || Math.abs(value) >= 0.01) return formatMoney(Math.round(value * 100) / 100, currency, { cents: true });
+  const symbol = currency === "USD" ? "$" : "€";
+  return `${symbol}${value.toLocaleString("en-US", { maximumSignificantDigits: 2 })}`;
+}

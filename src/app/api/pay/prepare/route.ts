@@ -1,4 +1,5 @@
 import { findItem, isItemPackage } from "@/lib/catalogue";
+import { limitRequest } from "@/lib/server/rate-limit";
 import { json, jsonError, parseSolanaAddress, upstreamError } from "@/lib/server/api";
 import { MissingEnvError } from "@/lib/server/env";
 import { preparePayment, toPaymentError } from "@/lib/server/pay";
@@ -7,6 +8,8 @@ import { preparePayment, toPaymentError } from "@/lib/server/pay";
 // Returns an unsigned transaction that pays Slice in USDC, plus a signed reference for /api/pay/verify.
 // Native SOL is paid with the wrapped SOL mint (So111...112).
 export async function POST(request: Request) {
+  const limited = await limitRequest(request, "pay-prepare");
+  if (limited) return limited;
   let body: Record<string, unknown>;
   try {
     const parsed = await request.json();

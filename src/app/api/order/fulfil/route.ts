@@ -1,3 +1,4 @@
+import { limitRequest } from "@/lib/server/rate-limit";
 import { json, jsonError, upstreamError } from "@/lib/server/api";
 import { MissingEnvError } from "@/lib/server/env";
 import { fulfilPayment } from "@/lib/server/orders";
@@ -12,6 +13,8 @@ export const maxDuration = 300;
 // Re-verifies the payment at finalized commitment, creates the one order for it, and starts
 // buying the card. 200 { orderId }, 202 while the payment finalizes, 409 if it was not paid.
 export async function POST(request: Request) {
+  const limited = await limitRequest(request, "order-fulfil");
+  if (limited) return limited;
   let body: Record<string, unknown>;
   try {
     const parsed = await request.json();

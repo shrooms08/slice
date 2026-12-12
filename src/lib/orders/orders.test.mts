@@ -327,3 +327,14 @@ test("real purchase: a broadcast payment with unknown outcome waits; refund only
   assert.equal(second?.status, "refund_due");
   assert.equal(second?.card.invoiceId, "inv-1", "the same single invoice throughout");
 });
+
+test("orders are indexed by payer, newest first, in one lookup", async () => {
+  const store = new OrderStore(new MemoryRedis());
+  const a = await claimOrder(store, draft("pay-a"));
+  await new Promise((r) => setTimeout(r, 5));
+  const b = await claimOrder(store, draft("pay-b"));
+  await claimOrder(store, { ...draft("pay-c"), payer: "SomeoneElse111111111111111111111111111111111" });
+  const mine = await store.ordersForPayer(PAYER);
+  assert.deepEqual(mine.map((o) => o.id), [b.orderId, a.orderId]);
+  assert.deepEqual(await store.ordersForPayer("NobodyAtAll11111111111111111111111111111111"), []);
+});

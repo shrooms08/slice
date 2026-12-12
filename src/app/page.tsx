@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { CATALOGUE } from "@/lib/catalogue";
 import { FeaturedCard } from "@/components/shop/FeaturedCard";
 import { ItemCard } from "@/components/shop/ItemCard";
@@ -8,6 +9,13 @@ export default function ShopPage() {
   const others = CATALOGUE.filter((item) => !item.featured);
   return (
     <main className="shop mx-auto flex w-full max-w-4xl flex-col gap-8 px-6 py-10">
+      <p className="text-sm">
+        New here?{" "}
+        <Link href="/demo" className="underline">
+          See a demo
+        </Link>{" "}
+        of the whole flow, no wallet needed.
+      </p>
       {featured.map((item) => (
         <FeaturedCard key={item.id} item={item} />
       ))}

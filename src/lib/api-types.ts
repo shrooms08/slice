@@ -72,6 +72,8 @@ export type QuoteResponse = {
     /** Token price per UI unit, in the card's currency. */
     price: number;
     priceSource: "coin" | "onchain";
+    /** 24 hour price change in percent, in USD terms. */
+    change24hPct: number | null;
   };
   /** Amount of the token the card costs, in UI units, rounded up to the token's decimals. */
   amount: number;
@@ -147,3 +149,22 @@ export type VerifyReason =
 export type VerifyResponse =
   | { paid: true; signature: string; usdcReceivedRaw: string; usdcDueRaw: string; testMode: boolean }
   | { paid: false; signature: string; reason: VerifyReason; message: string };
+
+export type SliceOrderSummary = {
+  id: string;
+  createdAt: string;
+  status: string;
+  testMode: boolean;
+  itemName: string;
+  package: { value: number; currency: Currency };
+  cashback: { amountUi: number | null; usdValue: number | null; symbol: string };
+};
+
+export type SlicesResponse = {
+  address: string;
+  /** Only stocks the wallet holds. Amounts in UI units, prices per UI unit. */
+  holdings: import("@/lib/slices").Holding[];
+  orders: SliceOrderSummary[];
+  pricedAt: string;
+  priceSource: "CoinGecko";
+};
