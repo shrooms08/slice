@@ -13,6 +13,7 @@ import { emptyStateMessage } from "@/lib/checkout-tokens";
 import { CountUp, Reveal } from "@/components/ui/motion";
 import { StubField, Ticket, TicketPrice } from "@/components/ui/Ticket";
 import { StockIcon } from "@/components/ui/TokenIcon";
+import { DockSlot } from "@/components/ui/DockSlot";
 import { objectLabel } from "@/components/shop/ShopTicket";
 import { OpenInWallet } from "./OpenInWallet";
 import { PackagePicker } from "./PackagePicker";
@@ -165,7 +166,7 @@ export function Checkout({ item, testPriceUsd, header }: Props) {
 
       <div className="flex min-w-0 flex-col gap-4">
         <div className="desktop-only">{summary}</div>
-        <div className="dock">{payPanel}</div>
+        <DockSlot>{payPanel}</DockSlot>
       </div>
     </div>
   );
@@ -186,7 +187,16 @@ function ConnectedTokens({ address, charge, payment: { state: payment, reset }, 
   let body: ReactNode;
   let selectedRow: PayRow | null = null;
   if (tokens.status === "loading") {
-    body = <p className="body-dark">Loading your tokens...</p>;
+    // The shape of a short token list, so the page below does not jump when the list arrives.
+    body = (
+      <ul className="token-list" aria-busy="true">
+        <li className="token-row token-row-static">
+          <span className="token-meta">Loading your tokens...</span>
+        </li>
+        <li className="token-row token-row-static" aria-hidden />
+        <li className="token-row token-row-static" aria-hidden />
+      </ul>
+    );
   } else if (tokens.status === "error") {
     body = (
       <div className="flex flex-col items-start gap-2">

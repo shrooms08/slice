@@ -20,11 +20,15 @@ const FALLBACK = 1900; // CSS clears the overlay by itself here if JavaScript ne
  * (uncut fades up, the cut line draws, the pieces shift and settle) from the first frame; once
  * hydrated, this component flies the logo into its place in the nav and fades the backdrop,
  * about 1.4s in total. Without JavaScript, a CSS animation still clears the overlay.
+ *
+ * Every moving part is its own layer animating only transform and opacity (the halves are
+ * separate SVGs, the cut line is a bar that scales), so the compositor runs the intro even while
+ * the page underneath is still loading and hydrating on the main thread.
  */
 export function IntroOverlay() {
   const rootRef = useRef<HTMLDivElement>(null);
   const bgRef = useRef<HTMLDivElement>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
+  const svgRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const html = document.documentElement;
@@ -69,28 +73,31 @@ export function IntroOverlay() {
   return (
     <div ref={rootRef} className="intro" aria-hidden>
       <div ref={bgRef} className="intro-bg grain" />
-      <svg ref={svgRef} viewBox={LOGO_VIEWBOX} className="intro-logo">
-        <defs>
-          <clipPath id="intro-above">
-            <path d={CLIP_ABOVE} />
-          </clipPath>
-          <clipPath id="intro-below">
-            <path d={CLIP_BELOW} />
-          </clipPath>
-        </defs>
-        <g className="intro-uncut">
+      <div ref={svgRef} className="intro-logo">
+        <svg viewBox={LOGO_VIEWBOX} className="intro-layer intro-uncut">
           <path fill="currentColor" d={LOGO_UNCUT} />
-        </g>
-        <g className="intro-cut">
-          <g className="intro-top" clipPath="url(#intro-above)">
-            <path fill="currentColor" d={LOGO_CUT} />
-          </g>
-          <g className="intro-bot" clipPath="url(#intro-below)">
-            <path fill="currentColor" d={LOGO_CUT} />
-          </g>
-        </g>
-        <line className="intro-line" x1="66" y1="-3.9" x2="226" y2="134.7" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" pathLength={1} />
-      </svg>
+        </svg>
+        <div className="intro-layer intro-cut">
+          <svg viewBox={LOGO_VIEWBOX} className="intro-layer intro-top">
+            <defs>
+              <clipPath id="intro-above">
+                <path d={CLIP_ABOVE} />
+              </clipPath>
+            </defs>
+            <path fill="currentColor" d={LOGO_CUT} clipPath="url(#intro-above)" />
+          </svg>
+          <svg viewBox={LOGO_VIEWBOX} className="intro-layer intro-bot">
+            <defs>
+              <clipPath id="intro-below">
+                <path d={CLIP_BELOW} />
+              </clipPath>
+            </defs>
+            <path fill="currentColor" d={LOGO_CUT} clipPath="url(#intro-below)" />
+          </svg>
+        </div>
+        {/* The cut, from (66, -3.9) to (226, 134.7) in logo units, 1.1 wide with round ends. */}
+        <span className="intro-line" />
+      </div>
     </div>
   );
 }

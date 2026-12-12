@@ -7,6 +7,7 @@ import { ShopTicket } from "@/components/shop/ShopTicket";
 import { HeroFloatsDesktop, HeroFloatsPhone, HeroFloatsTablet } from "@/components/brand/FloatingObject";
 import { Hero3DLayer } from "@/components/brand/Hero3DLayer";
 import { TopoArt } from "@/components/ui/TopoArt";
+import { PauseOffscreen } from "@/components/ui/PauseOffscreen";
 import { Reveal } from "@/components/ui/motion";
 
 // Shop (home): hero, how it works, the cards. Phone first.
@@ -17,6 +18,8 @@ export default function ShopPage() {
     <>
       <section className="shop-hero panel panel-dark panel-first grain relative">
         <TopoArt panel="hero" />
+        {/* The floats' drift, turn and light sweep pause once the hero is scrolled away. */}
+        <PauseOffscreen />
         <Hero3DLayer />
         <div className="inner relative grid items-center gap-8 min-[720px]:grid-cols-[1fr_auto]">
           <div className="relative flex flex-col gap-6">

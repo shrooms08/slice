@@ -38,6 +38,16 @@ const TINTS: Record<string, number> = {
 type Item = {
   link: HTMLElement;
   frame: HTMLElement;
+  /** The element the CSS drift animation moves (.float-drift), and its sweep in px. */
+  drift: HTMLElement | null;
+  dx: number;
+  dy: number;
+  /** Layout, measured only when it changes: centre relative to the section with the drift taken
+   *  out, and the frame's untransformed size. */
+  cx: number;
+  cy: number;
+  w0: number;
+  h0: number;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   model: THREE.Group;
@@ -48,6 +58,50 @@ type Item = {
   pitch: number;
   scale: number;
 };
+
+/** cubic-bezier(x1, y1, x2, y2) as an easing function (Newton steps, then bisection). */
+function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
+  const bx = (t: number) => ((1 - 3 * x2 + 3 * x1) * t + (3 * x2 - 6 * x1)) * t * t + 3 * x1 * t;
+  const by = (t: number) => ((1 - 3 * y2 + 3 * y1) * t + (3 * y2 - 6 * y1)) * t * t + 3 * y1 * t;
+  const dx = (t: number) => 3 * (1 - 3 * x2 + 3 * x1) * t * t + 2 * (3 * x2 - 6 * x1) * t + 3 * x1;
+  return (x: number) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) {
+      const d = dx(t);
+      if (Math.abs(d) < 1e-6) break;
+      const next = t - (bx(t) - x) / d;
+      if (next < 0 || next > 1) break;
+      t = next;
+    }
+    if (Math.abs(bx(t) - x) > 1e-5) {
+      let lo = 0;
+      let hi = 1;
+      for (let i = 0; i < 30; i++) {
+        t = (lo + hi) / 2;
+        if (bx(t) < x) lo = t;
+        else hi = t;
+      }
+    }
+    return by(t);
+  };
+}
+/** The drift's easing: --ease-in-out in globals.css. */
+const easeInOut = cubicBezier(0.42, 0, 0.58, 1);
+
+/**
+ * Where the CSS drift has moved a float right now, from the animation's own timing (no layout
+ * read): the iteration progress (direction applied) through the drift's easing, times its sweep.
+ * Paused (hover, focus, off screen) it holds still; reduced motion has no animation: 0.
+ */
+function driftOffset(it: Item): [number, number] {
+  const anim = it.drift?.getAnimations().find((a) => (a as CSSAnimation).animationName === "float-drift");
+  const p = anim?.effect?.getComputedTiming().progress;
+  if (p == null) return [0, 0];
+  const k = easeInOut(p);
+  return [it.dx * k, it.dy * k];
+}
 
 /** A soft round contact shadow, drawn in code (radial gradient), never an image file. */
 function shadowTexture(): THREE.CanvasTexture {
@@ -117,21 +171,51 @@ export function startHero3D({ canvas, section, onReady, onDowngrade }: Options):
     const camera = new THREE.PerspectiveCamera(30, 1.6, 0.1, 50);
     camera.position.set(0, 0.6, 4.3);
     camera.lookAt(0, -0.12, 0);
-    return [{ link, frame, scene, camera, model, baseRot: model.rotation.clone(), phase: i * 1.7, idle: 0, yaw: 0, pitch: 0, scale: 1 }];
+    const px = (name: string) => parseFloat(link.style.getPropertyValue(name)) || 0;
+    const drift = link.querySelector<HTMLElement>(".float-drift");
+    return [{ link, frame, drift, dx: px("--dx"), dy: px("--dy"), cx: 0, cy: 0, w0: 0, h0: 0, scene, camera, model, baseRot: model.rotation.clone(), phase: i * 1.7, idle: 0, yaw: 0, pitch: 0, scale: 1 }];
   });
 
-  // Pointer: each model turns toward it.
+  // Layout is read only here, when it changes (size, fonts, content above the hero), never in
+  // the frame loop: the section's size and page position, each frame's untransformed size and
+  // its centre relative to the section with the drift offset of that moment taken out.
+  let secX = 0;
+  let secY = 0;
+  function measure() {
+    const base = section.getBoundingClientRect();
+    secX = base.left + window.scrollX;
+    secY = base.top + window.scrollY;
+    width = section.clientWidth;
+    height = section.clientHeight;
+    for (const it of items) {
+      const r = it.frame.getBoundingClientRect();
+      const [ox, oy] = driftOffset(it);
+      it.cx = r.left + r.width / 2 - base.left - ox;
+      it.cy = r.top + r.height / 2 - base.top - oy;
+      it.w0 = it.frame.offsetWidth;
+      it.h0 = it.frame.offsetHeight;
+    }
+    applySize();
+  }
+  const ro = new ResizeObserver(measure);
+  ro.observe(section);
+  ro.observe(document.body);
+  window.addEventListener("resize", measure, { passive: true });
+  document.fonts?.ready.then(() => !stopped && measure());
+
+  // Pointer: each model turns toward it. Kept in section coordinates (page position minus the
+  // section's), so scrolling needs no re-measure. Passive: it never prevents anything.
   const pointer = { x: 0, y: 0, inside: false };
   const onMove = (e: PointerEvent) => {
-    pointer.x = e.clientX;
-    pointer.y = e.clientY;
+    pointer.x = e.pageX - secX;
+    pointer.y = e.pageY - secY;
     pointer.inside = true;
   };
   const onLeave = () => {
     pointer.inside = false;
   };
-  section.addEventListener("pointermove", onMove);
-  section.addEventListener("pointerleave", onLeave);
+  section.addEventListener("pointermove", onMove, { passive: true });
+  section.addEventListener("pointerleave", onLeave, { passive: true });
 
   // Render only while the hero is on screen and the tab is visible.
   let onScreen = true;
@@ -153,6 +237,8 @@ export function startHero3D({ canvas, section, onReady, onDowngrade }: Options):
   let width = 0;
   let height = 0;
   let dpr = renderer.getPixelRatio();
+  let sizedW = 0;
+  let sizedH = 0;
 
   let paused = true;
   function schedule() {
@@ -173,41 +259,39 @@ export function startHero3D({ canvas, section, onReady, onDowngrade }: Options):
     }
   }
 
-  function resize() {
-    const w = section.clientWidth;
-    const h = section.clientHeight;
+  /** Sizes the canvas from the measured section (no layout read). */
+  function applySize() {
     const d = Math.min(window.devicePixelRatio || 1, DPR_CAP);
-    if (w === width && h === height && d === dpr) return;
-    width = w;
-    height = h;
+    if (width === sizedW && height === sizedH && d === dpr) return;
+    sizedW = width;
+    sizedH = height;
     dpr = d;
     renderer.setPixelRatio(d);
-    renderer.setSize(w, h, false);
+    renderer.setSize(width, height, false);
   }
 
   function frame(now: number) {
     raf = 0;
     if (stopped) return;
-    resize();
+    applySize();
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
     last = now;
-    const base = section.getBoundingClientRect();
 
     renderer.setScissorTest(false);
     renderer.clear();
     renderer.setScissorTest(true);
 
     for (const it of items) {
-      const r = it.frame.getBoundingClientRect();
-      const w0 = it.frame.offsetWidth;
-      const h0 = it.frame.offsetHeight;
-      if (!w0 || !r.width) continue;
+      const { w0, h0 } = it;
+      if (!w0 || !h0) continue;
       const hovered = it.link.matches(':hover, :focus-visible, [data-active="true"]');
       // Idle turn pauses on hover/focus; the model grows with its HTML frame.
       if (!hovered) it.idle += dt;
       it.scale += ((hovered ? 1.08 : 1) - it.scale) * Math.min(1, dt * 8);
-      const cx = r.left + r.width / 2;
-      const cy = r.top + r.height / 2;
+      // Where the frame is now: its measured centre plus the drift at this moment.
+      const [ox, oy] = driftOffset(it);
+      const cx = it.cx + ox;
+      const cy = it.cy + oy;
       let ty = 0;
       let tp = 0;
       if (pointer.inside) {
@@ -224,8 +308,8 @@ export function startHero3D({ canvas, section, onReady, onDowngrade }: Options):
       // Viewport: the frame's untransformed size (times the hover growth), centred on where it is now.
       const w = w0 * it.scale;
       const h = h0 * it.scale;
-      const x = cx - base.left - w / 2;
-      const yTop = cy - base.top - h / 2;
+      const x = cx - w / 2;
+      const yTop = cy - h / 2;
       const yGl = height - yTop - h;
       if (x > width || yGl > height || x + w < 0 || yGl + h < 0) continue;
       it.camera.aspect = w / h;
@@ -270,6 +354,8 @@ export function startHero3D({ canvas, section, onReady, onDowngrade }: Options):
     stopped = true;
     cancelAnimationFrame(raf);
     io.disconnect();
+    ro.disconnect();
+    window.removeEventListener("resize", measure);
     document.removeEventListener("visibilitychange", onVisibility);
     section.removeEventListener("pointermove", onMove);
     section.removeEventListener("pointerleave", onLeave);
@@ -289,6 +375,7 @@ export function startHero3D({ canvas, section, onReady, onDowngrade }: Options):
     renderer.dispose();
   }
 
+  measure();
   schedule();
   return dispose;
 }

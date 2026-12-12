@@ -10,6 +10,7 @@ import { useCountUp } from "@/components/ui/motion";
 import { Progress } from "@/components/ui/Progress";
 import { tileBrand } from "@/components/shop/ShopTicket";
 import { OrderTicketShell, useStubDrop } from "./OrderTicket";
+import { OrderSkeleton } from "./OrderSkeleton";
 import { RevealCode } from "./RevealCode";
 import { useOrder } from "./useOrder";
 
@@ -19,12 +20,24 @@ function usd(value: number): string {
   return `$${value.toLocaleString("en-US", { maximumSignificantDigits: 2 })}`;
 }
 
+/**
+ * A counting value in the shape of its final text: the same decimals and prefix ("$"), padded
+ * with figure spaces (digit-wide in tabular figures) to the same length, so the text keeps its
+ * width while it counts and the words after it never jump to another line.
+ */
+function shaped(value: number, final: string): string {
+  const prefix = final.match(/^[^\d]*/)?.[0] ?? "";
+  const decimals = (final.split(".")[1] ?? "").replace(/\D.*$/, "").length;
+  const text = prefix + value.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  return text.length < final.length ? text.padStart(final.length, "\u2007") : text;
+}
+
 export function OrderView({ id }: { id: string }) {
   // The wallet (for revealing the code) lives in the browser.
   use(browser("Order progress is loaded in the browser."));
   const state = useOrder(id);
 
-  if (state.status === "loading") return <p className="muted-dark">Loading your order...</p>;
+  if (state.status === "loading") return <OrderSkeleton />;
   if (state.status === "error") return <p role="alert">{state.message}</p>;
   const order = state.order;
 
@@ -97,14 +110,18 @@ function Cashback({ order, waiting, dropped }: { order: PublicOrder; waiting: bo
     ) : null;
 
   if (order.status === "cashback_sent" && cb.amountUi != null) {
-    const shown = k >= 1 ? cb.amountUi : cb.amountUi * k;
-    const shownUsd = k >= 1 ? (cb.usdValue ?? 0) : (cb.usdValue ?? 0) * k;
+    const finalAmount = formatTokenAmount(cb.amountUi);
+    const finalUsd = usd(cb.usdValue ?? 0);
+    const amount = k >= 1 ? finalAmount : shaped(cb.amountUi * k, finalAmount);
+    const dollars = k >= 1 ? finalUsd : shaped((cb.usdValue ?? 0) * k, finalUsd);
     return (
       <>
-        <span className="stub-value transition-opacity duration-200" style={{ opacity: dropped ? 1 : 0 }}>
+        <span className="stub-value transition-opacity duration-(--dur-quick)" style={{ opacity: dropped ? 1 : 0 }}>
           Cashback:{" "}
+          {/* Inline, so the sentence wraps as before. Counting values keep the final text's length
+              (shaped), so the line breaks never move while it counts. */}
           <span className="accent tabular-nums">
-            {formatTokenAmount(shown)} {symbol} ({usd(shownUsd)})
+            {amount} {symbol} ({dollars})
           </span>{" "}
           of {order.item.company} stock.
         </span>

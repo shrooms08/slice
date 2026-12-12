@@ -29,7 +29,28 @@
   --tomato-hover: #ae2b15;
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
   --barcode: repeating-linear-gradient(90deg, #0b0b0c 0 2px, transparent 2px 4px, #0b0b0c 4px 5px, transparent 5px 7px, #0b0b0c 7px 10px, transparent 10px 11px, #0b0b0c 11px 12px, transparent 12px 15px, #0b0b0c 15px 17px, transparent 17px 18px, #0b0b0c 18px 19px, transparent 19px 22px, #0b0b0c 22px 25px, transparent 25px 27px);
+  /* Motion: one set of curves and durations for every transition and animation. Only transform
+     and opacity are animated. Presses answer at once (--dur-press); ambient loops are slower. */
+  --ease-std: cubic-bezier(0.25, 0.1, 0.25, 1); /* CSS "ease" */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
   --ease-out-cubic: cubic-bezier(0.33, 1, 0.68, 1);
+  --ease-in-out: cubic-bezier(0.42, 0, 0.58, 1);
+  --ease-spring: cubic-bezier(0.3, 1.35, 0.5, 1);
+  --ease-draw: cubic-bezier(0.6, 0, 0.3, 1);
+  --dur-press: 100ms;
+  --dur-hover: 150ms;
+  --dur-quick: 250ms;
+  --dur-base: 320ms;
+  --dur-step: 420ms;
+  --dur-settle: 550ms;
+  --dur-fade: 700ms;
+  --dur-fill: 900ms;
+  --dur-slow-fade: 1200ms;
+  /* Layers, bottom to top: page content and footer (auto), the bottom action bar, the nav pill,
+     the intro overlay. The wallet dialog brings its own, higher, z-index. */
+  --z-dock: 40;
+  --z-nav: 50;
+  --z-overlay: 300;
   --background: var(--black-950);
   --foreground: var(--off-white);
 }
@@ -52,6 +73,8 @@ body {
 }
 
 /* ---------- grain (every panel, nav, card) ---------- */
+/* One static layer per surface, painted with it (never animated). In panels it sits under the
+   topographic art (.topo is z-index -1), so no blend mode is ever composited over a moving layer. */
 .grain {
   position: relative;
   isolation: isolate;
@@ -67,6 +90,9 @@ body {
   background-size: 160px 160px;
   opacity: 0.2;
   mix-blend-mode: overlay;
+}
+.panel.grain::before {
+  z-index: -2;
 }
 .grain-light::before {
   opacity: 0.22;
@@ -95,8 +121,11 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px;
-  min-height: 100dvh;
+  padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
+  /* svh, not dvh: it does not change while a phone's toolbar slides in and out during a scroll,
+     so the first panel (and its line art and mask) is never resized mid-scroll. */
+  min-height: 100vh;
+  min-height: 100svh;
 }
 @media (min-width: 720px) {
   .frame {
@@ -208,8 +237,8 @@ main > .panel-first {
 /* ---------- nav (floating glass pill) ---------- */
 .nav-wrap {
   position: sticky;
-  top: 8px;
-  z-index: 50;
+  top: calc(8px + env(safe-area-inset-top));
+  z-index: var(--z-nav);
   height: 0;
   display: flex;
   justify-content: center;
@@ -261,7 +290,7 @@ main > .panel-first {
   font-weight: 500;
   white-space: nowrap;
   color: var(--grey-300);
-  transition: background 0.18s ease, color 0.18s ease;
+  transition: background var(--dur-hover) var(--ease-std), color var(--dur-hover) var(--ease-std);
 }
 .nav-link:hover {
   color: var(--off-white);
@@ -363,7 +392,7 @@ main > .panel-first {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: transform 0.15s ease, background 0.15s ease;
+  transition: transform var(--dur-press) var(--ease-std), background var(--dur-hover) var(--ease-std);
   text-decoration: none;
 }
 .btn:active {
@@ -533,12 +562,25 @@ main > .panel-first {
 
 /* ---------- ticket ---------- */
 .ticket {
+  position: relative;
   display: block;
   container-type: inline-size;
   color: var(--ink);
   text-decoration: none;
-  filter: drop-shadow(0 28px 56px rgba(0, 0, 0, 0.42)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.22));
-  transition: transform 0.18s ease;
+  transition: transform var(--dur-hover) var(--ease-std);
+}
+/* The ticket's shadows, as box-shadows on its rounded box rather than a drop-shadow filter on the
+   notched shape: the same look (measured at most 7/255 apart, only at the notches) but drawn far
+   more cheaply, so tickets raster in time while a phone scrolls (a filter halved the frames with
+   missing tiles). Outer shadows never paint inside the box, so they cannot cover the ticket. */
+.ticket::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 22px;
+  box-shadow: 0 28px 56px rgba(0, 0, 0, 0.42), 0 3px 8px rgba(0, 0, 0, 0.22);
+  pointer-events: none;
 }
 @media (hover: hover) {
   a.ticket:hover {
@@ -547,6 +589,7 @@ main > .panel-first {
 }
 a.ticket:active {
   transform: scale(0.98);
+  transition-duration: var(--dur-press);
 }
 .ticket-main {
   position: relative;
@@ -612,11 +655,12 @@ a.ticket:active {
   position: relative;
   color: var(--off-white);
   transform: perspective(520px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-  transition: transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1);
-  will-change: transform;
+  transition: transform var(--dur-settle) var(--ease-out);
 }
+/* A layer only while the pointer tilts it (set and cleared by BrandObject). */
 .obj[data-tilting="true"] {
-  transition-duration: 0.14s;
+  transition-duration: var(--dur-hover);
+  will-change: transform;
 }
 .obj-svg {
   display: block;
@@ -658,7 +702,7 @@ a.ticket:active {
 /* Tickets lift and slide their stub out a little on hover, tap or keyboard focus. */
 .ticket[data-slide] .ticket-stub {
   transform-origin: 24% 0;
-  transition: transform 0.34s cubic-bezier(0.3, 1.35, 0.5, 1);
+  transition: transform var(--dur-base) var(--ease-spring);
 }
 .ticket[data-active="true"],
 a.ticket:focus-visible {
@@ -736,7 +780,8 @@ a.ticket:focus-visible {
   color: var(--ink);
   border-radius: 4px 4px 20px 20px;
   padding: 26px 22px 20px;
-  filter: drop-shadow(0 22px 44px rgba(0, 0, 0, 0.42)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.2));
+  /* No drop-shadow filter: the mask below is applied after any filter and cut the shadow away,
+     so it cost raster time and drew nothing (checked: identical pixels without it). */
   -webkit-mask: radial-gradient(circle at 0 0, #0000 12px, #000 12.5px) 0 0/51% 100% no-repeat,
     radial-gradient(circle at 100% 0, #0000 12px, #000 12.5px) 100% 0/51% 100% no-repeat;
   mask: radial-gradient(circle at 0 0, #0000 12px, #000 12.5px) 0 0/51% 100% no-repeat,
@@ -766,8 +811,9 @@ a.ticket:focus-visible {
   margin: 0 auto;
   container-type: inline-size;
 }
-.ticket-order {
-  filter: drop-shadow(0 32px 64px rgba(0, 0, 0, 0.48)) drop-shadow(0 4px 12px rgba(0, 0, 0, 0.22));
+.ticket-order::after {
+  border-radius: 24px;
+  box-shadow: 0 32px 64px rgba(0, 0, 0, 0.48), 0 4px 12px rgba(0, 0, 0, 0.22);
 }
 .ticket-order .ticket-main {
   border-radius: 24px 24px 0 0;
@@ -1020,7 +1066,7 @@ a.ticket:focus-visible {
   font-size: 14px;
   line-height: 0;
   padding-bottom: 6px;
-  transition: transform 0.25s ease;
+  transition: transform var(--dur-quick) var(--ease-std);
 }
 .history-toggle[aria-expanded="true"] .history-chevron {
   transform: rotate(180deg);
@@ -1098,29 +1144,62 @@ a.ticket:focus-visible {
   border-color: rgba(236, 235, 231, 0.6);
   color: var(--off-white);
 }
+/* Step dots. The current one stretches into a 22px pill and the later ones slide right, all with
+   transforms: the dot is a 6px cap, a middle bar that scales from 0 to 16px and a right cap that
+   moves 16px. The row keeps room for the pill, so nothing else moves. */
 .demo-dots {
   display: flex;
   gap: 0;
+  padding-right: 16px;
 }
 .demo-dots button {
   padding: 10px 3px;
   border: 0;
   background: transparent;
   cursor: pointer;
+  transition: transform var(--dur-base) var(--ease-std);
+}
+.demo-dots button[data-after="true"] {
+  transform: translateX(16px);
 }
 .demo-dots button span {
+  --dot: rgba(236, 235, 231, 0.25);
+  position: relative;
   display: block;
   height: 6px;
   width: 6px;
   border-radius: 3px;
-  background: rgba(236, 235, 231, 0.25);
-  transition: width 0.3s ease, background 0.3s ease;
+  background: var(--dot);
+  transition: background var(--dur-base) var(--ease-std);
+}
+.demo-dots button span::before,
+.demo-dots button span::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  height: 6px;
+  background: var(--dot);
+  transition: transform var(--dur-base) var(--ease-std), background var(--dur-base) var(--ease-std);
+}
+.demo-dots button span::before {
+  left: 3px;
+  width: 16px;
+  transform-origin: left;
+  transform: scaleX(0);
+}
+.demo-dots button span::after {
+  left: 0;
+  width: 6px;
+  border-radius: 3px;
 }
 .demo-dots button[data-reached="true"] span {
-  background: var(--off-white);
+  --dot: var(--off-white);
 }
-.demo-dots button[aria-current="step"] span {
-  width: 22px;
+.demo-dots button[aria-current="step"] span::before {
+  transform: scaleX(1);
+}
+.demo-dots button[aria-current="step"] span::after {
+  transform: translateX(16px);
 }
 .demo-h1 {
   margin-top: clamp(20px, 3cqw, 40px);
@@ -1159,7 +1238,7 @@ a.ticket:focus-visible {
   margin-bottom: 16px;
 }
 .demo-step {
-  animation: demo-in 320ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  animation: demo-in var(--dur-base) var(--ease-out);
 }
 @keyframes demo-in {
   from {
@@ -1291,6 +1370,14 @@ a.ticket:focus-visible {
 .pay::before {
   opacity: 0.16;
 }
+/* Backdrop blur only where the pay panel is the bottom bar (phones). On wider screens it sits in
+   the layout on a dark panel, 92% opaque, where the blur is not visible: no blur there. */
+@media (min-width: 720px) {
+  .pay {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
 .pay-seg {
   display: block;
   height: 3px;
@@ -1303,7 +1390,7 @@ a.ticket:focus-visible {
   height: 100%;
   background: var(--off-white);
   transform-origin: left;
-  transition: transform 900ms var(--ease-out-cubic);
+  transition: transform var(--dur-fill) var(--ease-out-cubic);
 }
 .pay-busy {
   flex: 1;
@@ -1341,18 +1428,24 @@ a.ticket:focus-visible {
   }
 }
 
-/* Phone: actions dock to a glass bar at the bottom. Desktop: they sit in the layout. */
+/* Phone: actions dock to a glass bar at the bottom. Desktop: they sit in the layout.
+   The bar is always rendered outside every panel (portal to <body>, or straight in <main>), so
+   no panel's stacking context (panels isolate for their grain) can paint over it: its z-index
+   competes at the root, above content and the footer, below the nav pill and dialogs. It sits
+   above the home indicator and any in-wallet browser toolbar (safe area). */
 .dock {
   position: fixed;
-  left: 8px;
-  right: 8px;
-  bottom: 8px;
-  z-index: 40;
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  z-index: var(--z-dock);
 }
-/* Phones: a page with a bottom bar scrolls far enough for the footer to clear it. */
+/* Phones: a page with a bottom bar pads its foot by the bar's measured height (--dock-h, set by
+   the bar; 72px for the home bar), its offset and a gap, so the footer and the last content
+   scroll fully clear of it. */
 @media (max-width: 719.98px) {
   body:has(.dock) .frame {
-    padding-bottom: 168px;
+    padding-bottom: calc(var(--dock-h, 72px) + 8px + 16px + env(safe-area-inset-bottom));
   }
 }
 .dock-bar {
@@ -1396,7 +1489,7 @@ a.ticket:focus-visible {
   font-size: 13px;
   font-weight: 700;
   border: 2px solid rgba(236, 235, 231, 0.25);
-  transition: background 0.3s ease, border-color 0.3s ease, color 0.3s ease;
+  transition: background var(--dur-base) var(--ease-std), border-color var(--dur-base) var(--ease-std), color var(--dur-base) var(--ease-std);
   transition-delay: var(--d, 0ms);
 }
 .progress-node[data-state="done"] {
@@ -1420,7 +1513,7 @@ a.ticket:focus-visible {
   background: var(--off-white);
   transform-origin: left;
   transform: scaleX(0);
-  transition: transform 0.42s var(--ease-out-cubic);
+  transition: transform var(--dur-step) var(--ease-out-cubic);
   transition-delay: var(--d, 0ms);
 }
 .progress-line[data-done="true"] > span {
@@ -1445,17 +1538,45 @@ a.ticket:focus-visible {
 }
 
 /* ---------- motion ---------- */
+/* Off screen (data-offscreen, set by PauseOffscreen and TopoArt) or in a hidden tab, CSS
+   animations pause where they are and resume from there. */
+[data-offscreen="true"] *,
+[data-offscreen="true"] *::before,
+[data-offscreen="true"] *::after,
+html[data-hidden] *,
+html[data-hidden] *::before,
+html[data-hidden] *::after {
+  animation-play-state: paused !important;
+}
+/* Order page placeholder: the height of a delivered order ticket (measured 674-709px at 360-1440px
+   wide), so the page does not jump when the order arrives. */
+.order-skeleton {
+  min-height: 680px;
+  padding: 24px;
+  border-radius: 28px;
+  border: 1px solid rgba(236, 235, 231, 0.06);
+  background: rgba(236, 235, 231, 0.025);
+}
+.stable-text {
+  display: inline-grid;
+}
+.stable-text > * {
+  grid-area: 1 / 1;
+}
+.stable-text-final {
+  visibility: hidden;
+}
 .reveal {
   opacity: 0;
   transform: translateY(14px);
-  transition: opacity 260ms ease var(--delay, 0ms), transform 320ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--delay, 0ms);
+  transition: opacity var(--dur-quick) var(--ease-std) var(--delay, 0ms), transform var(--dur-base) var(--ease-out) var(--delay, 0ms);
 }
 .reveal[data-in="true"] {
   opacity: 1;
   transform: none;
 }
 .stub-drop {
-  transition: transform 560ms cubic-bezier(0.3, 1.35, 0.5, 1);
+  transition: transform var(--dur-settle) var(--ease-spring);
 }
 .stub-drop[data-dropped="true"] {
   transform: translateY(12px) rotate(0.8deg);
@@ -1465,7 +1586,7 @@ a.ticket:focus-visible {
   height: 8px;
   border-radius: 50%;
   background: var(--tomato);
-  animation: pulse 1.6s ease-in-out infinite;
+  animation: pulse 1.6s var(--ease-in-out) infinite;
 }
 @keyframes pulse {
   50% {
@@ -1497,7 +1618,11 @@ a.ticket:focus-visible {
   .progress-line > span,
   .progress-node,
   .ticket,
-  .btn {
+  .btn,
+  .demo-dots button,
+  .demo-dots button span,
+  .demo-dots button span::before,
+  .demo-dots button span::after {
     transition: none;
   }
 }
@@ -1545,11 +1670,11 @@ a.ticket:focus-visible {
 html[data-intro="play"] .intro {
   position: fixed;
   inset: 0;
-  z-index: 300;
+  z-index: var(--z-overlay);
   display: grid;
   place-items: center;
   /* Safety net: clears itself even if JavaScript never runs. */
-  animation: intro-clear 0.32s ease-out 1.9s forwards;
+  animation: intro-clear var(--dur-base) ease-out 1.9s forwards;
 }
 .intro-bg {
   position: absolute;
@@ -1560,10 +1685,20 @@ html[data-intro="play"] .intro {
   position: relative;
   display: block;
   width: min(440px, 62vw);
-  height: auto;
-  overflow: visible;
+  aspect-ratio: 291 / 107.7;
+  container-type: inline-size;
   color: var(--off-white);
   transform-origin: 0 0;
+}
+/* Logo units: the viewBox is 291 wide. */
+.intro-layer {
+  --u: calc(100cqw / 291);
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
 .intro-uncut {
   animation: intro-uncut 1s ease-out both;
@@ -1572,17 +1707,26 @@ html[data-intro="play"] .intro {
   animation: intro-cut 1s linear both;
 }
 .intro-top {
-  animation: intro-top 1s ease-in-out both;
+  animation: intro-top 1s var(--ease-in-out) both;
 }
 .intro-bot {
-  animation: intro-bot 1s ease-in-out both;
+  animation: intro-bot 1s var(--ease-in-out) both;
 }
 .intro-line {
-  stroke-dasharray: 1;
-  animation: intro-line 1s cubic-bezier(0.6, 0, 0.3, 1) both;
+  --u: calc(100cqw / 291);
+  position: absolute;
+  left: calc(66 * var(--u));
+  top: calc(-3.9 * var(--u));
+  width: calc(212.78 * var(--u)); /* 211.68 long plus a round end of 0.55 at each side */
+  height: calc(1.1 * var(--u));
+  margin-top: calc(-0.55 * var(--u));
+  border-radius: 999px;
+  background: currentColor;
+  transform-origin: 0 50%;
+  animation: intro-line 1s var(--ease-draw) both;
 }
 @keyframes intro-uncut {
-  0% { opacity: 0; transform: translateY(6px); }
+  0% { opacity: 0; transform: translateY(calc(6 * var(--u))); }
   26% { opacity: 1; transform: translateY(0); }
   64% { opacity: 1; }
   76%, 100% { opacity: 0; }
@@ -1593,19 +1737,20 @@ html[data-intro="play"] .intro {
 }
 @keyframes intro-top {
   0%, 64% { transform: translate(0, 0); }
-  76% { transform: translate(4.5px, 3.9px); }
+  76% { transform: translate(calc(4.5 * var(--u)), calc(3.9 * var(--u))); }
   100% { transform: translate(0, 0); }
 }
 @keyframes intro-bot {
   0%, 64% { transform: translate(0, 0); }
-  76% { transform: translate(-1.5px, -1.3px); }
+  76% { transform: translate(calc(-1.5 * var(--u)), calc(-1.3 * var(--u))); }
   100% { transform: translate(0, 0); }
 }
+/* The line grows from its start point (was a stroke-dashoffset draw). */
 @keyframes intro-line {
-  0%, 24% { stroke-dashoffset: 1; opacity: 1; }
-  62% { stroke-dashoffset: 0; }
-  80% { stroke-dashoffset: 0; opacity: 1; }
-  100% { stroke-dashoffset: 0; opacity: 0; }
+  0%, 24% { transform: rotate(40.9deg) translateX(calc(-0.55 * var(--u))) scaleX(0); opacity: 1; }
+  62% { transform: rotate(40.9deg) translateX(calc(-0.55 * var(--u))) scaleX(1); }
+  80% { transform: rotate(40.9deg) translateX(calc(-0.55 * var(--u))) scaleX(1); opacity: 1; }
+  100% { transform: rotate(40.9deg) translateX(calc(-0.55 * var(--u))) scaleX(1); opacity: 0; }
 }
 @keyframes intro-clear {
   to { opacity: 0; visibility: hidden; }
@@ -1806,7 +1951,7 @@ a.ticket:focus-visible {
   display: block;
 }
 .float-drift {
-  animation: float-drift var(--dur, 24s) ease-in-out var(--delay, 0s) infinite alternate;
+  animation: float-drift var(--dur, 24s) var(--ease-in-out) var(--delay, 0s) infinite alternate;
 }
 @keyframes float-drift {
   from { transform: translate(0, 0); }
@@ -1815,11 +1960,11 @@ a.ticket:focus-visible {
 .float-grow {
   position: relative;
   transform: rotate(var(--rot, 0deg));
-  transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition: transform var(--dur-base) var(--ease-out);
 }
 .float-turn {
   transform-style: preserve-3d;
-  animation: float-turn var(--turn-dur, 20s) ease-in-out var(--delay, 0s) infinite alternate;
+  animation: float-turn var(--turn-dur, 20s) var(--ease-in-out) var(--delay, 0s) infinite alternate;
 }
 @keyframes float-turn {
   from { transform: perspective(700px) rotateY(-24deg) rotateX(5deg); }
@@ -1879,7 +2024,7 @@ a.ticket:focus-visible {
   position: absolute;
   top: 0;
   left: 9%;
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transition: opacity var(--dur-quick) var(--ease-std), transform var(--dur-quick) var(--ease-std);
 }
 .float-tag-short {
   color: rgba(236, 235, 231, 0.72);
@@ -1923,7 +2068,7 @@ a.ticket:focus-visible {
 }
 /* The light sweep across the dots. */
 .obj-sheen-band {
-  animation: float-sheen 7s ease-in-out var(--delay, 0s) infinite;
+  animation: float-sheen 7s var(--ease-in-out) var(--delay, 0s) infinite;
 }
 @keyframes float-sheen {
   0% { transform: translateX(0) skewX(-18deg); }
@@ -1955,10 +2100,10 @@ a.ticket:focus-visible {
   height: 100%;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.7s ease;
+  transition: opacity var(--dur-fade) var(--ease-std);
 }
 .hero-floats-desktop .float .obj {
-  transition: opacity 0.7s ease, transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition: opacity var(--dur-fade) var(--ease-std), transform var(--dur-settle) var(--ease-out);
 }
 /* Ready: the dotted SVG drawings fade out as the models fade in; nothing moves or resizes. */
 .shop-hero[data-hero3d="on"] .hero-3d-canvas {
@@ -2006,7 +2151,7 @@ a.ticket:focus-visible {
 }
 
 .hero-floats-desktop .float-shadow {
-  transition: opacity 0.7s ease;
+  transition: opacity var(--dur-fade) var(--ease-std);
 }
 
 /* ---------- topographic line art (dark panels) ---------- */
@@ -2014,12 +2159,12 @@ a.ticket:focus-visible {
 .topo {
   position: absolute;
   inset: 0;
-  z-index: -2;
+  z-index: -1;
   overflow: hidden;
   border-radius: inherit;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 1.2s ease;
+  transition: opacity var(--dur-slow-fade) var(--ease-std);
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
   -webkit-mask-position: 0 0;
@@ -2033,8 +2178,15 @@ a.ticket:focus-visible {
   position: absolute;
   inset: -5%;
   background: var(--topo) center / cover no-repeat;
-  animation: topo-drift 150s ease-in-out infinite alternate;
-  will-change: transform;
+  animation: topo-drift 150s var(--ease-in-out) infinite alternate;
+}
+/* Phones: the art holds still. The drift is about 0.1px a second (invisible), but a moving layer
+   would keep the panel's grain blend and the nav and bottom bar's backdrop blur recomputing every
+   frame. Still, it is painted once with the panel and only moves with the page while scrolling. */
+@media (max-width: 719.98px) {
+  .topo-art {
+    animation: none;
+  }
 }
 @keyframes topo-drift {
   from { transform: translate3d(-1.6%, -1%, 0); }

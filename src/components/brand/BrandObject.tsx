@@ -45,6 +45,12 @@ export function BrandObject({ itemId, label, href, variant = "tile", kind: kindO
     let raf = 0;
     let lastRipple = 0;
     let armedByThisTap = false;
+    // The object's box, read once per pointer session (not on every move) and forgotten when the
+    // page scrolls or resizes.
+    let rect: DOMRect | null = null;
+    const forget = () => {
+      rect = null;
+    };
 
     const tilt = (x: number, y: number) => {
       cancelAnimationFrame(raf);
@@ -75,7 +81,7 @@ export function BrandObject({ itemId, label, href, variant = "tile", kind: kindO
       a.onfinish = () => c.remove();
     };
     const move = (e: PointerEvent) => {
-      const r = el.getBoundingClientRect();
+      const r = (rect ??= el.getBoundingClientRect());
       if (!r.width) return;
       const px = (e.clientX - r.left) / r.width;
       const py = (e.clientY - r.top) / r.height;
@@ -89,7 +95,9 @@ export function BrandObject({ itemId, label, href, variant = "tile", kind: kindO
       }
     };
     const rest = () => {
+      // Back to rest: the transition settles the tilt; will-change goes with data-tilting.
       delete el.dataset.tilting;
+      rect = null;
       tilt(0, 0);
     };
     const touchEnd = (e: PointerEvent) => {
@@ -124,17 +132,23 @@ export function BrandObject({ itemId, label, href, variant = "tile", kind: kindO
       }
     };
 
-    tapTarget.addEventListener("pointerdown", down);
+    // Pointer listeners never call preventDefault, so they are passive; the click handler is not.
+    const passive = { passive: true } as const;
+    tapTarget.addEventListener("pointerdown", down, passive);
     tapTarget.addEventListener("click", click, true);
-    tapTarget.addEventListener("pointercancel", cancel);
-    document.addEventListener("pointerdown", outside);
+    tapTarget.addEventListener("pointercancel", cancel, passive);
+    document.addEventListener("pointerdown", outside, passive);
+    window.addEventListener("scroll", forget, { passive: true, capture: true });
+    window.addEventListener("resize", forget, passive);
     if (!reduced) {
-      root.addEventListener("pointermove", move);
-      root.addEventListener("pointerleave", rest);
-      root.addEventListener("pointerup", touchEnd);
+      root.addEventListener("pointermove", move, passive);
+      root.addEventListener("pointerleave", rest, passive);
+      root.addEventListener("pointerup", touchEnd, passive);
     }
     return () => {
       cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", forget, { capture: true });
+      window.removeEventListener("resize", forget);
       tapTarget.removeEventListener("pointerdown", down);
       tapTarget.removeEventListener("click", click, true);
       tapTarget.removeEventListener("pointercancel", cancel);

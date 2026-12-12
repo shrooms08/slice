@@ -184,7 +184,7 @@ export function DemoFlow() {
               <SampleLabel />
               <div className="demo-dots" role="group" aria-label={`Step ${step} of 4`}>
                 {([1, 2, 3, 4] as Step[]).map((i) => (
-                  <button key={i} type="button" aria-label={`Step ${i}`} aria-current={i === step ? "step" : undefined} data-reached={i <= step} onClick={() => setStep(i)}>
+                  <button key={i} type="button" aria-label={`Step ${i}`} aria-current={i === step ? "step" : undefined} data-reached={i <= step} data-after={i > step} onClick={() => setStep(i)}>
                     <span />
                   </button>
                 ))}
@@ -347,7 +347,7 @@ function OrderStep({ cashbackUsd, cashbackTtwo }: { cashbackUsd: number; cashbac
         code={code}
         cashback={
           <>
-            <span className="stub-value transition-opacity duration-200" style={{ opacity: dropped ? 1 : 0 }}>
+            <span className="stub-value transition-opacity duration-(--dur-quick)" style={{ opacity: dropped ? 1 : 0 }}>
               Cashback:{" "}
               {dropped ? (
                 <span className="accent tabular-nums">

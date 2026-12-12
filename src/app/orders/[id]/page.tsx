@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { OrderSkeleton } from "@/components/orders/OrderSkeleton";
 import { OrderView } from "@/components/orders/OrderView";
 import { TopoArt } from "@/components/ui/TopoArt";
 
@@ -10,7 +11,7 @@ export default function OrderPage({ params }: PageProps<"/orders/[id]">) {
       <TopoArt panel="order" />
       <div className="order-inner">
         <h1 className="sr-only">Your order</h1>
-        <Suspense fallback={<p className="muted-dark">Loading your order...</p>}>
+        <Suspense fallback={<OrderSkeleton />}>
           {params.then(({ id }) => (
             <OrderView id={id} />
           ))}

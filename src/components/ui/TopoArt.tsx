@@ -12,8 +12,9 @@ const FEATHER = 9;
 
 /**
  * Topographic contour lines as a faint background texture for a dark panel. The art is generated
- * by scripts/topo-art.mjs (our own noise-field contours), drifts extremely slowly (transform only,
- * static under reduced motion) and uses a lighter file on phones. A feathered mask, built from
+ * by scripts/topo-art.mjs (our own noise-field contours), drifts extremely slowly on desktop
+ * (transform only, paused off screen, static under reduced motion) and holds still on phones,
+ * with a lighter file there. A feathered mask, built from
  * where text, buttons, tickets and the phone frame actually are, keeps it out from behind them,
  * so text contrast is never affected.
  */
@@ -69,13 +70,22 @@ export function TopoArt({ panel }: { panel: TopoPanel }) {
     };
     const ro = new ResizeObserver(schedule);
     ro.observe(host);
+    // Rebuilt when content is added or removed, not when text changes in place: count-ups hold
+    // their final size (StableText) and the mask already covers it, so a price counting up while
+    // the page scrolls never re-rasterises the mask.
     const mo = new MutationObserver(schedule);
-    mo.observe(host, { childList: true, subtree: true, characterData: true });
-    window.addEventListener("resize", schedule);
+    mo.observe(host, { childList: true, subtree: true });
+    window.addEventListener("resize", schedule, { passive: true });
     document.fonts?.ready.then(schedule);
     schedule();
+    // The drift (desktop) pauses while the panel is off screen.
+    const io = new IntersectionObserver(([e]) => {
+      el.dataset.offscreen = e.isIntersecting ? "false" : "true";
+    });
+    io.observe(host);
     return () => {
       window.clearTimeout(timer);
+      io.disconnect();
       ro.disconnect();
       mo.disconnect();
       window.removeEventListener("resize", schedule);
