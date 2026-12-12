@@ -2,6 +2,7 @@
 
 import { formatMoney, formatTokenAmount } from "@/lib/format";
 import { CoinGeckoAttribution } from "@/components/CoinGeckoAttribution";
+import { TokenIcon } from "@/components/ui/TokenIcon";
 import type { Charge, PayRow } from "./rows";
 
 type Props = {
@@ -47,6 +48,7 @@ export function PayWithList({ rows, suggested, selected, onSelect, disabled, cha
                 className="sr-only"
               />
               <span className="radio" aria-hidden />
+              <TokenIcon src={r.icon ?? null} symbol={r.symbol} size={30} />
               <span className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="token-name">{r.name}</span>

@@ -11,6 +11,8 @@ export type CatalogueResponse = {
   cashbackRate: number;
   items: (CatalogueItem & {
     stockPrice: (FiatPrice & { change24hPct: number | null }) | null;
+    /** The stock token's icon from CoinGecko (coin `image`), or null: show a letter badge. */
+    stockIcon: string | null;
   })[];
   pricedAt: string;
   priceSource: "CoinGecko";
@@ -39,6 +41,8 @@ export type WalletToken = {
   value: FiatPrice;
   /** 24 hour price change in percent, in USD terms. */
   change24hPct: number | null;
+  /** Token icon from CoinGecko, when it has one. Missing or null: show a letter badge. */
+  icon?: string | null;
   /** "coin" = CoinGecko coin price, "onchain" = CoinGecko onchain (GeckoTerminal) price by mint. */
   priceSource: "coin" | "onchain";
 };

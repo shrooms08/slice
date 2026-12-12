@@ -9,6 +9,7 @@ import { headline, totals, type Holding } from "@/lib/slices";
 import { CoinGeckoAttribution } from "@/components/CoinGeckoAttribution";
 import { BrandObject } from "@/components/brand/BrandObject";
 import { objectLabel } from "@/components/shop/ShopTicket";
+import { StockIcon } from "@/components/ui/TokenIcon";
 import { change24h } from "@/components/checkout/PayWithList";
 import { CountUp, Reveal } from "@/components/ui/motion";
 
@@ -129,6 +130,7 @@ function HoldingStub({ holding: h }: { holding: Holding }) {
         </p>
       )}
       <div className="flex items-center gap-3">
+        <StockIcon itemId={h.itemId} size={18} />
         <span className="stub-meta">
           {[h.symbol, `${formatTokenAmount(h.amount)} sh`, formatMoneyPrecise(h.value.eur, "EUR"), change24h(h.change24hPct)].map((part, i) => (
             <Fragment key={i}>

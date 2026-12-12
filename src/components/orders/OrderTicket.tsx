@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { prefersReducedMotion } from "@/components/ui/motion";
 import { ProductThumb } from "@/components/ui/Ticket";
+import { StockIcon } from "@/components/ui/TokenIcon";
 
 /** Drops the stub 500ms after the card shows as delivered (reduced motion: already dropped). */
 export function useStubDrop(delivered: boolean): boolean {
@@ -56,7 +57,12 @@ export function OrderTicketShell({ itemId, label, title, status, testCard, code,
           <div className="flex min-w-0 flex-1 flex-wrap items-end gap-x-[clamp(20px,7cqw,44px)] gap-y-[18px]">
             <div className="cashback flex min-w-0 flex-[1_1_240px] flex-col gap-1.5">
               <span className="stub-label">Slice</span>
-              {cashback}
+              <div className="flex items-start gap-2">
+                <span className="stub-icon">
+                  <StockIcon itemId={itemId} size={18} />
+                </span>
+                <div className="flex min-w-0 flex-col gap-1.5">{cashback}</div>
+              </div>
             </div>
             <div className="flex flex-col gap-1.5">
               <span className="stub-label">Order no.</span>

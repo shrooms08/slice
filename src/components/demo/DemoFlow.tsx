@@ -15,6 +15,7 @@ import { OrderHistory, SlicesSummary } from "@/components/slices/SlicesView";
 import { Dock } from "@/components/ui/Dock";
 import { CountUp, prefersReducedMotion } from "@/components/ui/motion";
 import { StubField, Ticket, TicketPrice } from "@/components/ui/Ticket";
+import { StockIcon } from "@/components/ui/TokenIcon";
 
 // Fixed sample data. Only prices are live (from /api/catalogue and /api/quote, the same CoinGecko
 // routes the real app uses). Nothing here touches a wallet, Bitrefill, a transaction or the database.
@@ -229,7 +230,7 @@ export function DemoFlow() {
                   title={gta.name}
                   subtitle={gta.cardLabel}
                   stub={
-                    <StubField label="Slice">
+                    <StubField label="Slice" icon={<StockIcon itemId={gta.id} />}>
                       You get back <span className="accent">{usd(cashbackUsd)}</span> of Take-Two stock
                     </StubField>
                   }

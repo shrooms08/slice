@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef } from "react";
 import Link from "next/link";
-import { ITEM_OBJECT, ObjectArt, ObjectDefs, ObjectSilhouette, paintFor } from "./objects";
+import { ITEM_OBJECT, ObjectArt, ObjectDefs, ObjectSilhouette, paintFor, type ObjectKind } from "./objects";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MAX_RIPPLES = 6;
@@ -15,8 +15,10 @@ type Props = {
   label: string;
   /** Opens this item's checkout. Leave out inside a ticket that is already a link. */
   href?: string;
-  /** tile: on a graphite card (ticket slot, home row); icon: small, ink on a paper stub. */
-  variant?: "tile" | "icon";
+  /** tile: on a graphite card (ticket slot); icon: small, ink on a paper stub; float: free, with a light sweep. */
+  variant?: "tile" | "icon" | "float";
+  /** Draw a different object than the item's default (GTA 6 floats as a disc). */
+  kind?: ObjectKind;
   className?: string;
 };
 
@@ -26,8 +28,8 @@ type Props = {
  * so hovering anywhere on a ticket tilts its object. On touch, the first tap lifts the ticket
  * and slides its stub out; the second tap follows the link. Reduced motion: static.
  */
-export function BrandObject({ itemId, label, href, variant = "tile", className = "" }: Props) {
-  const kind = ITEM_OBJECT[itemId] ?? "play";
+export function BrandObject({ itemId, label, href, variant = "tile", kind: kindOverride, className = "" }: Props) {
+  const kind = kindOverride ?? ITEM_OBJECT[itemId] ?? "play";
   const uid = `o${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const grid = variant === "icon" ? 7 : 4;
   const paint = paintFor(uid, grid);
@@ -150,9 +152,27 @@ export function BrandObject({ itemId, label, href, variant = "tile", className =
         <clipPath id={`${uid}-clip`}>
           <ObjectSilhouette kind={kind} />
         </clipPath>
+        {variant === "float" && (
+          <>
+            <linearGradient id={`${uid}-sheen-grad`} x1="0" x2="1" y1="0" y2="0">
+              <stop offset="0" stopColor="#fff" stopOpacity="0" />
+              <stop offset="0.5" stopColor="#fff" stopOpacity="1" />
+              <stop offset="1" stopColor="#fff" stopOpacity="0" />
+            </linearGradient>
+            <mask id={`${uid}-sheen`} maskUnits="userSpaceOnUse" x="-80" y="-40" width="320" height="180">
+              <rect className="obj-sheen-band" x="-70" y="-40" width="46" height="180" fill={`url(#${uid}-sheen-grad)`} />
+            </mask>
+          </>
+        )}
       </defs>
       <g transform={`translate(80 50) scale(${ART_SCALE}) translate(-80 -50)`}>
         <ObjectArt kind={kind} paint={paint} />
+        {variant === "float" && (
+          // A soft light sweep: extra bright dots, shown only where a moving band lets them through.
+          <g clipPath={`url(#${uid}-clip)`}>
+            <rect x="0" y="0" width="160" height="100" fill={`url(#${uid}-bright)`} mask={`url(#${uid}-sheen)`} />
+          </g>
+        )}
         <g data-ripples="" clipPath={`url(#${uid}-clip)`} />
       </g>
     </svg>

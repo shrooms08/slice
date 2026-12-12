@@ -2,9 +2,8 @@ import Link from "next/link";
 import { CATALOGUE } from "@/lib/catalogue";
 import { CheckoutPreview } from "@/components/shop/CheckoutPreview";
 import { HowItWorks } from "@/components/shop/HowItWorks";
-import { ObjectRow } from "@/components/shop/ObjectRow";
 import { ShopTicket } from "@/components/shop/ShopTicket";
-import { DriftStub } from "@/components/ui/DriftStub";
+import { HeroFloatsDesktop, HeroFloatsPhone } from "@/components/brand/FloatingObject";
 import { Reveal } from "@/components/ui/motion";
 
 // Shop (home): hero, how it works, the cards. Phone first.
@@ -14,10 +13,8 @@ export default function ShopPage() {
   return (
     <>
       <section className="shop-hero panel panel-dark panel-first grain relative">
-        <DriftStub tag="SLICE 01 · 5.00% · TTWO" style={{ left: "6%", bottom: "8%", "--dur": "38s", "--delay": "-12s" } as React.CSSProperties} />
-        <DriftStub tag="SLICE 02 · 5.00% · NFLX" style={{ left: "44%", top: "12%", "--dur": "46s", "--delay": "-16s", "--dx": "-26px", "--r": "4deg" } as React.CSSProperties} />
         <div className="inner relative grid items-center gap-8 min-[720px]:grid-cols-[1fr_auto]">
-          <div className="flex flex-col gap-6">
+          <div className="relative flex flex-col gap-6">
             <h1 className="t-hero">
               Any token in.
               <br />
@@ -32,6 +29,7 @@ export default function ShopPage() {
                 See a demo
               </Link>
             </div>
+            <HeroFloatsPhone />
           </div>
           <CheckoutPreview />
           <div className="phone-only">
@@ -39,10 +37,9 @@ export default function ShopPage() {
               <ShopTicket item={featured} />
             </Reveal>
           </div>
+          <HeroFloatsDesktop />
         </div>
       </section>
-
-      <ObjectRow />
 
       <HowItWorks />
 

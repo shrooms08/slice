@@ -4,6 +4,7 @@ import { CASHBACK_RATE, type CatalogueItem } from "@/lib/catalogue";
 import { formatMoney } from "@/lib/format";
 import { cashbackValue } from "@/lib/pricing";
 import { CountUp } from "@/components/ui/motion";
+import { StockIcon } from "@/components/ui/TokenIcon";
 import { StubField, Ticket, TicketPrice } from "@/components/ui/Ticket";
 
 /** The card's brand. GTA 6 sells an Xbox card, so its card brand is Xbox. */
@@ -35,13 +36,13 @@ export function ShopTicket({ item, tag }: { item: CatalogueItem; tag?: string })
       stub={
         featured ? (
           <>
-            <StubField label="Slice">
+            <StubField label="Slice" icon={<StockIcon itemId={item.id} />}>
               <span className="accent">{formatMoney(cashbackValue(packages[0]), currency, { cents: true })}</span> of {item.stock.company} stock
             </StubField>
             <StubField label="Stock">{item.stock.symbol}</StubField>
           </>
         ) : (
-          <StubField label="Slice">
+          <StubField label="Slice" icon={<StockIcon itemId={item.id} />}>
             <span className="accent">{Math.round(CASHBACK_RATE * 100)}% back</span> in {item.stock.company} stock
           </StubField>
         )

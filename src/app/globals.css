@@ -1405,21 +1405,6 @@ a.ticket:focus-visible {
     transform: scale(0.8);
   }
 }
-.drift {
-  position: absolute;
-  pointer-events: none;
-  opacity: 0.55;
-  animation: drift var(--dur, 40s) ease-in-out var(--delay, 0s) infinite alternate;
-}
-@keyframes drift {
-  from {
-    transform: translate3d(0, 0, 0) rotate(0deg);
-  }
-  to {
-    transform: translate3d(var(--dx, 24px), var(--dy, -18px), 0) rotate(var(--r, 4deg));
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .obj {
     transform: none !important;
@@ -1434,7 +1419,6 @@ a.ticket:focus-visible {
     transform: none;
     transition: none;
   }
-  .drift,
   .pulse-dot,
   .spinner,
   .demo-step {
@@ -1477,96 +1461,6 @@ a.ticket:focus-visible {
 .demo-total.fit-total,
 .demo-slices .t-total.fit-total {
   font-size: min(clamp(56px, 8.4cqw, 116px), calc((100cqw - 48px) / (var(--chars, 6) * 0.6)));
-}
-
-/* ---------- home: the row of objects ---------- */
-.panel.object-row {
-  padding-left: 0;
-  padding-right: 0;
-  padding-bottom: 4px; /* the scroller keeps room below for the slid-out stubs */
-}
-.object-scroller {
-  display: flex;
-  gap: 16px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  padding: 8px 20px 60px;
-  scroll-padding-inline: 20px;
-  scrollbar-width: none;
-  cursor: grab;
-}
-.object-scroller::-webkit-scrollbar {
-  display: none;
-}
-.object-scroller[data-dragging="true"] {
-  cursor: grabbing;
-  user-select: none;
-}
-.object-scroller[data-dragging="true"] a {
-  pointer-events: none;
-}
-.object-item {
-  flex: 0 0 clamp(224px, 66vw, 264px);
-}
-@media (max-width: 719.98px) {
-  .object-scroller {
-    scroll-snap-type: x mandatory;
-  }
-  .object-item {
-    scroll-snap-align: start;
-  }
-}
-@media (min-width: 720px) {
-  .object-scroller {
-    padding-inline: max(clamp(28px, 5vw, 64px), calc((100% - 1120px) / 2));
-    scroll-padding-inline: max(clamp(28px, 5vw, 64px), calc((100% - 1120px) / 2));
-  }
-  .object-item {
-    flex-basis: 248px;
-  }
-}
-.object-card {
-  display: block;
-  -webkit-user-drag: none;
-}
-.object-main {
-  z-index: 1;
-  padding: 14px 14px 18px;
-}
-.object-main .obj {
-  width: 100%;
-}
-.object-name {
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-.object-price {
-  font-size: 14px;
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.ticket[data-slide] .object-stub {
-  position: relative;
-  z-index: -1;
-  margin-top: -44px;
-  padding: 16px 16px 16px;
-  transform: translateY(0);
-}
-.ticket[data-slide].object-card[data-active="true"] .object-stub,
-.ticket[data-slide].object-card:focus-visible .object-stub {
-  transform: translateY(42px) rotate(0.6deg);
-}
-@media (hover: hover) {
-  .ticket[data-slide].object-card:hover .object-stub {
-    transform: translateY(42px) rotate(0.6deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ticket[data-slide] .object-stub {
-    transform: translateY(42px) rotate(0.6deg);
-  }
 }
 
 /* Phones: the hero fills the first screen, so the row starts below the fold. */
@@ -1696,21 +1590,6 @@ a.ticket:focus-visible {
   outline-offset: 2px;
 }
 
-/* Row cards: the focus ring wraps the card and its slid-out stub. */
-.object-card {
-  position: relative;
-}
-.object-card:focus-visible {
-  outline: none;
-}
-.object-card:focus-visible::after {
-  content: "";
-  position: absolute;
-  inset: -6px -6px -48px;
-  border-radius: 28px;
-  outline: 2px solid rgba(236, 235, 231, 0.9);
-  pointer-events: none;
-}
 
 /* ---------- home: how it works ---------- */
 /* The one place outside ticket stubs that uses monospace labels. */
@@ -1780,4 +1659,204 @@ a.ticket:focus-visible {
   line-height: 1.45;
   color: var(--ink-2);
   text-wrap: pretty;
+}
+
+/* ---------- token icons (CoinGecko) ---------- */
+.token-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  object-fit: cover;
+  vertical-align: -0.2em;
+  box-shadow: 0 0 0 1px rgba(11, 11, 12, 0.08);
+}
+.token-icon-loading {
+  background: rgba(11, 11, 12, 0.08);
+}
+.token-icon-fallback {
+  background: #dcdbd6;
+  color: var(--ink);
+  font-family: var(--font-host-grotesk), system-ui, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+.panel-dark .token-icon-loading {
+  background: rgba(236, 235, 231, 0.12);
+}
+.stub-icon {
+  display: inline-flex;
+  padding-top: 0.12em;
+}
+
+/* ---------- floating objects (the living motif, hero) ---------- */
+.hero-floats,
+.hero-floats-phone {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+@media (max-width: 1023.98px) {
+  .hero-floats-desktop {
+    display: none;
+  }
+}
+@media (min-width: 720px) {
+  .hero-floats-phone {
+    display: none;
+  }
+}
+.float {
+  position: absolute;
+  z-index: 1;
+  display: block;
+  pointer-events: auto;
+  color: var(--off-white);
+  border-radius: 14px;
+  -webkit-tap-highlight-color: transparent;
+}
+.float:is(:hover, :focus-visible, [data-active="true"]) {
+  z-index: 3;
+}
+.float-drift,
+.float-grow,
+.float-turn,
+.float-frame,
+.float-tag {
+  display: block;
+}
+.float-drift {
+  animation: float-drift var(--dur, 24s) ease-in-out var(--delay, 0s) infinite alternate;
+}
+@keyframes float-drift {
+  from { transform: translate(0, 0); }
+  to { transform: translate(var(--dx, 12px), var(--dy, 8px)); }
+}
+.float-grow {
+  position: relative;
+  transform: rotate(var(--rot, 0deg));
+  transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.float-turn {
+  transform-style: preserve-3d;
+  animation: float-turn var(--turn-dur, 20s) ease-in-out var(--delay, 0s) infinite alternate;
+}
+@keyframes float-turn {
+  from { transform: perspective(700px) rotateY(-24deg) rotateX(5deg); }
+  to { transform: perspective(700px) rotateY(24deg) rotateX(-5deg); }
+}
+.float:is(:hover, :focus-visible, [data-active="true"]) :is(.float-drift, .float-turn) {
+  animation-play-state: paused;
+}
+.float:is(:hover, :focus-visible, [data-active="true"]) .float-grow {
+  transform: rotate(var(--rot, 0deg)) scale(1.08);
+}
+.float-frame {
+  position: relative;
+  padding: 9%;
+}
+.float-frame > i {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 0 solid rgba(236, 235, 231, 0.42);
+}
+.float-frame > i:nth-of-type(1) { top: 0; left: 0; border-top-width: 1px; border-left-width: 1px; }
+.float-frame > i:nth-of-type(2) { top: 0; right: 0; border-top-width: 1px; border-right-width: 1px; }
+.float-frame > i:nth-of-type(3) { bottom: 0; left: 0; border-bottom-width: 1px; border-left-width: 1px; }
+.float-frame > i:nth-of-type(4) { bottom: 0; right: 0; border-bottom-width: 1px; border-right-width: 1px; }
+.float .obj {
+  width: 100%;
+  aspect-ratio: 1.6;
+}
+.float-badge {
+  position: absolute;
+  top: 3%;
+  right: 3%;
+  display: inline-flex;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #141416;
+}
+.float-shadow {
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  top: calc(100% - 26px);
+  height: 18px;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.55), transparent);
+}
+.float-tag {
+  position: relative;
+  height: 16px;
+  margin-top: 4px;
+  font-family: var(--font-dm-mono), ui-monospace, monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+.float-tag-short,
+.float-tag-long {
+  position: absolute;
+  top: 0;
+  left: 9%;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.float-tag-short {
+  color: rgba(236, 235, 231, 0.72);
+}
+.float-tag-long {
+  top: -3px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(20, 20, 22, 0.9);
+  border: 1px solid rgba(236, 235, 231, 0.14);
+  color: var(--off-white);
+  letter-spacing: 0.02em;
+  opacity: 0;
+  transform: translateY(4px);
+}
+.float:is(:hover, :focus-visible, [data-active="true"]) .float-tag-short {
+  opacity: 0;
+}
+.float:is(:hover, :focus-visible, [data-active="true"]) .float-tag-long {
+  opacity: 1;
+  transform: none;
+}
+.float-compact .float-frame {
+  padding: 7%;
+}
+.float-compact .float-frame > i {
+  width: 7px;
+  height: 7px;
+}
+.float-compact .float-tag {
+  height: 0;
+  margin: 0;
+}
+.float-compact .float-tag-short {
+  display: none;
+}
+.float-compact .float-tag-long {
+  left: auto;
+  right: 0;
+  top: 4px;
+}
+/* The light sweep across the dots. */
+.obj-sheen-band {
+  animation: float-sheen 7s ease-in-out var(--delay, 0s) infinite;
+}
+@keyframes float-sheen {
+  0% { transform: translateX(0) skewX(-18deg); }
+  55%, 100% { transform: translateX(270px) skewX(-18deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .float-drift,
+  .float-turn,
+  .obj-sheen-band {
+    animation: none;
+  }
+  .float-grow {
+    transition: none;
+  }
 }

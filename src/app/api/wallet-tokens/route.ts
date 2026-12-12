@@ -3,6 +3,7 @@ import type { WalletToken, WalletTokensResponse } from "@/lib/api-types";
 import { CATALOGUE } from "@/lib/catalogue";
 import {
   eurPerUsd,
+  getCoinImagesOrNone,
   getCoinPrices,
   getOnchainPrices,
   getTokenInfo,
@@ -31,6 +32,8 @@ const PRIORITY_MINTS = new Set([
 const KNOWN_TOKENS = new Map<string, Pick<TokenInfo, "name">>(
   CATALOGUE.map((item) => [item.stock.solanaMint, { name: `${item.stock.company} (tokenized stock)` }]),
 );
+// Catalogue stocks also have a CoinGecko coin id, whose coin icon is the fallback.
+const STOCK_COIN_ID = new Map<string, string>(CATALOGUE.map((item) => [item.stock.solanaMint, item.stock.coingeckoId]));
 
 // GET /api/wallet-tokens?address=<base58 wallet address>
 export async function GET(request: NextRequest) {
@@ -51,7 +54,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const coins = await getCoinPrices();
+    const [coins, images] = await Promise.all([getCoinPrices(), getCoinImagesOrNone()]);
     const fx = eurPerUsd(coins);
     const sol = coins.prices[SOL_COIN_ID];
     const held = [...balances.tokens].sort(
@@ -77,6 +80,7 @@ export async function GET(request: NextRequest) {
         value: { usd: balances.sol * sol.usd, eur: balances.sol * sol.eur },
         change24hPct: sol.change24hPct,
         priceSource: "coin",
+        icon: images[SOL_COIN_ID] ?? null,
       });
     }
 
@@ -122,6 +126,8 @@ export async function GET(request: NextRequest) {
       const i = info.get(t.mint);
       t.symbol = i?.symbol ?? shortenAddress(t.mint);
       t.name = KNOWN_TOKENS.get(t.mint)?.name ?? i?.name ?? "Unknown token";
+      const coinId = STOCK_COIN_ID.get(t.mint);
+      t.icon = i?.image ?? (coinId ? images[coinId] : undefined) ?? null;
     }
 
     const oldest = Math.min(coins.fetchedAt, ...[...onchain.values()].map((p) => p?.fetchedAt ?? Infinity));

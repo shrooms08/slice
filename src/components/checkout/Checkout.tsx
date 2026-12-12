@@ -10,6 +10,7 @@ import { cashbackValue } from "@/lib/pricing";
 import { formatMoney, formatTokenAmount } from "@/lib/format";
 import { CountUp, Reveal } from "@/components/ui/motion";
 import { StubField, Ticket, TicketPrice } from "@/components/ui/Ticket";
+import { StockIcon } from "@/components/ui/TokenIcon";
 import { objectLabel } from "@/components/shop/ShopTicket";
 import { OpenInWallet } from "./OpenInWallet";
 import { PackagePicker } from "./PackagePicker";
@@ -67,7 +68,7 @@ export function Checkout({ item, testPriceUsd, header }: Props) {
         title={item.name}
         subtitle={item.cardLabel}
         stub={
-          <StubField label="Slice">
+          <StubField label="Slice" icon={<StockIcon itemId={item.id} />}>
             <span className="cashback-line">
               You get back <span className="accent">{formatMoney(cashbackValue(packageValue), currency, { cents: true })}</span> of {item.stock.company} stock
             </span>

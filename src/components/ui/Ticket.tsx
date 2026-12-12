@@ -68,12 +68,19 @@ export function Ticket({ itemId, label, objectHref, title, subtitle, tag, childr
   );
 }
 
-/** A labelled field on a ticket stub (DM Mono label, Host Grotesk value). */
-export function StubField({ label, children }: { label: string; children: ReactNode }) {
+/** A labelled field on a ticket stub (DM Mono label, Host Grotesk value), with an optional icon. */
+export function StubField({ label, icon, children }: { label: string; icon?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <span className="stub-label">{label}</span>
-      <span className="stub-value">{children}</span>
+      {icon ? (
+        <span className="stub-value flex items-start gap-2">
+          <span className="stub-icon">{icon}</span>
+          <span className="min-w-0">{children}</span>
+        </span>
+      ) : (
+        <span className="stub-value">{children}</span>
+      )}
     </div>
   );
 }

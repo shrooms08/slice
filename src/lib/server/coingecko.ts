@@ -2,18 +2,20 @@
 // Endpoints (https://docs.coingecko.com/llms.txt):
 //   GET /simple/price                                              coin prices by CoinGecko id
 //   GET /onchain/simple/networks/{network}/token_price/{addresses} token prices by mint (USD only)
-//   GET /onchain/networks/{network}/tokens/multi/{addresses}       token name, symbol, decimals
+//   GET /onchain/networks/{network}/tokens/multi/{addresses}       token name, symbol, decimals, image_url
+//   GET /coins/markets                                             coin `image` URLs (icons)
 import "server-only";
 import { CATALOGUE } from "@/lib/catalogue";
 import type { FiatPrice } from "@/lib/api-types";
 import { coingeckoApiKey } from "@/lib/server/env";
+import { iconUrl } from "@/lib/token-icon";
 import { cached, cachedMany } from "@/lib/server/ttl-cache";
 
 const BASE_URL = "https://pro-api.coingecko.com/api/v3";
 const NETWORK = "solana";
 /** Prices are cached for 60 seconds to save API credits. */
 const PRICE_TTL_MS = 60_000;
-/** Token names and symbols barely change, so they are kept longer. */
+/** Token names, symbols and icons barely change, so they are kept for 24 hours. */
 const TOKEN_INFO_TTL_MS = 24 * 60 * 60_000;
 /** Addresses per onchain request: 30 below the Analyst plan (100 at Analyst and above). */
 const ADDRESS_BATCH = 30;
@@ -107,6 +109,38 @@ export function eurPerUsd(coins: CoinPrices): number {
   return sol.eur / sol.usd;
 }
 
+// ---------- coin icons (SOL + catalogue stocks) ----------
+
+/**
+ * Icon URL per coin id, from /coins/markets (field `image`), for SOL and every catalogue stock.
+ * Cached for 24 hours. Coins without a usable image are left out.
+ */
+export function getCoinImages(): Promise<Record<string, string>> {
+  return cached(`cg:coin-images:${COIN_IDS.join(",")}`, TOKEN_INFO_TTL_MS, async () => {
+    const rows = (await cgGet("/coins/markets", {
+      vs_currency: "usd",
+      ids: COIN_IDS.join(","),
+      per_page: String(COIN_IDS.length),
+    })) as { id?: string; image?: unknown }[];
+    const out: Record<string, string> = {};
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const url = iconUrl(row?.image);
+      if (row?.id && url) out[row.id] = url;
+    }
+    return out;
+  });
+}
+
+/** Coin icons, or none if CoinGecko is unavailable: icons are never worth failing a request. */
+export async function getCoinImagesOrNone(): Promise<Record<string, string>> {
+  try {
+    return await getCoinImages();
+  } catch (e) {
+    console.error("[coingecko] coin images unavailable:", e instanceof Error ? e.message : e);
+    return {};
+  }
+}
+
 // ---------- onchain token prices by mint ----------
 
 export type OnchainPrice = { usd: number; change24hPct: number | null; fetchedAt: number };
@@ -151,9 +185,9 @@ type OnchainPriceAttributes = {
 
 // ---------- onchain token info (name, symbol, decimals) ----------
 
-export type TokenInfo = { name: string; symbol: string; decimals: number | null };
+export type TokenInfo = { name: string; symbol: string; decimals: number | null; image: string | null };
 
-/** Name, symbol and decimals per mint. Unknown mints map to `null`. */
+/** Name, symbol, decimals and icon (`image_url`) per mint. Unknown mints map to `null`. */
 export function getTokenInfo(mints: readonly string[]): Promise<Map<string, TokenInfo | null>> {
   return cachedMany<TokenInfo>("cg:token-info", mints, TOKEN_INFO_TTL_MS, async (missing) => {
     const out = new Map<string, TokenInfo>();
@@ -162,7 +196,7 @@ export function getTokenInfo(mints: readonly string[]): Promise<Map<string, Toke
       chunk(missing, ADDRESS_BATCH).map(
         (batch) =>
           cgGet(`/onchain/networks/${NETWORK}/tokens/multi/${batch.join(",")}`) as Promise<{
-            data?: { attributes?: { address?: string; name?: string; symbol?: string; decimals?: unknown } }[];
+            data?: { attributes?: { address?: string; name?: string; symbol?: string; decimals?: unknown; image_url?: unknown } }[];
           }>,
       ),
     );
@@ -172,7 +206,7 @@ export function getTokenInfo(mints: readonly string[]): Promise<Map<string, Toke
         const mint = a?.address ? byLower.get(a.address.toLowerCase()) : undefined;
         if (!mint || !a?.symbol) continue;
         const symbol = decodeEntities(a.symbol);
-        out.set(mint, { name: decodeEntities(a.name || a.symbol), symbol, decimals: num(a.decimals) });
+        out.set(mint, { name: decodeEntities(a.name || a.symbol), symbol, decimals: num(a.decimals), image: iconUrl(a.image_url) });
       }
     }
     return out;

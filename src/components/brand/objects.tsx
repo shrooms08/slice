@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 // stubs: three dot tones (dim, mid, bright) on a square grid, and dotted outlines.
 // Coordinates are in a 160 x 100 box.
 
-export type ObjectKind = "controller" | "tv" | "phone" | "parcel" | "play";
+export type ObjectKind = "controller" | "tv" | "phone" | "parcel" | "play" | "disc";
 
 /** Which object stands for which catalogue item. */
 export const ITEM_OBJECT: Record<string, ObjectKind> = {
@@ -15,6 +15,9 @@ export const ITEM_OBJECT: Record<string, ObjectKind> = {
   amazon: "parcel",
   "google-play": "play",
 };
+
+/** The floating objects: the same set, except GTA 6 floats as a plain game disc. */
+export const FLOAT_OBJECT: Record<string, ObjectKind> = { ...ITEM_OBJECT, "gta-6": "disc" };
 
 /** Dot paints for one drawing: fills for the three tones and the dotted outline stroke. */
 export type Paint = {
@@ -33,7 +36,38 @@ type Drawing = {
 const CONTROLLER_BODY =
   "M44 34C52 28 70 30 80 30C90 30 108 28 116 34C126 41 134 62 132 74C130 84 120 86 113 78C108 72 104 66 96 66L64 66C56 66 52 72 47 78C40 86 30 84 28 74C26 62 34 41 44 34Z";
 
+// ---------- the disc: ellipse geometry ----------
+const DISC = { cx: 80, cy: 50, rx: 50, ry: 40, tilt: -16 };
+const ell = (rx: number, ry: number, cy = DISC.cy) =>
+  `M${DISC.cx - rx} ${cy}a${rx} ${ry} 0 1 0 ${2 * rx} 0a${rx} ${ry} 0 1 0 ${-2 * rx} 0Z`;
+/** A band of the disc between two radii (as fractions) and two angles (degrees). */
+function discSector(r1: number, r2: number, a1: number, a2: number): string {
+  const p = (r: number, a: number) => {
+    const t = (a * Math.PI) / 180;
+    return `${(DISC.cx + DISC.rx * r * Math.cos(t)).toFixed(2)} ${(DISC.cy + DISC.ry * r * Math.sin(t)).toFixed(2)}`;
+  };
+  return `M${p(r2, a1)}A${DISC.rx * r2} ${DISC.ry * r2} 0 0 1 ${p(r2, a2)}L${p(r1, a2)}A${DISC.rx * r1} ${DISC.ry * r1} 0 0 0 ${p(r1, a1)}Z`;
+}
+const DISC_TURN = `rotate(${DISC.tilt} ${DISC.cx} ${DISC.cy})`;
+
 const DRAWINGS: Record<ObjectKind, Drawing> = {
+  // A plain game disc seen at a slight angle: centre hole, hub ring, a soft dotted shine.
+  // No label, artwork, text or marks of any kind.
+  disc: {
+    silhouette: <path d={ell(DISC.rx, DISC.ry)} transform={DISC_TURN} />,
+    art: (p) => (
+      <g transform={DISC_TURN}>
+        <path d={ell(DISC.rx, DISC.ry, DISC.cy + 4)} fill={p.dim} />
+        <path d={`${ell(DISC.rx, DISC.ry)}${ell(6, 4.8)}`} fillRule="evenodd" fill={p.mid} />
+        <path d={`${ell(16, 12.8)}${ell(9, 7.2)}`} fillRule="evenodd" fill={p.bright} />
+        <path d={discSector(0.36, 0.93, 196, 244)} fill={p.bright} opacity="0.75" />
+        <path d={discSector(0.5, 0.9, 18, 46)} fill={p.bright} opacity="0.4" />
+        <path d={ell(30, 24)} {...p.line} opacity="0.45" />
+        <path d={ell(DISC.rx, DISC.ry)} {...p.line} />
+        <path d={ell(6, 4.8)} {...p.line} />
+      </g>
+    ),
+  },
   // A generic two-grip game controller: d-pad, four face buttons, two sticks.
   controller: {
     silhouette: <path d={CONTROLLER_BODY} />,
