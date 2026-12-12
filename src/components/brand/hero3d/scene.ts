@@ -1,17 +1,16 @@
 // The hero's 3D layer. Loaded lazily (dynamic import) on capable desktops only; never part of
 // the initial bundle. One shared WebGL canvas: each floating object is rendered into its own
-// scissored viewport, placed over the HTML object it replaces, then (halftone look) a single
-// full-screen pass turns lit brightness into the site's dot grid.
+// scissored viewport, placed over the HTML object it replaces. Physically based materials lit by
+// three.js's generated room environment, a key light and a rim light tinted to the item's stock
+// token colour, and a soft procedural contact shadow under each object.
 import * as THREE from "three";
-import { buildModel, type ModelKind, type Palette } from "./models";
-
-export type Look = "halftone" | "matte";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { buildModel, disposeSharedTextures, type ModelKind } from "./models";
 
 type Options = {
   canvas: HTMLCanvasElement;
   /** The hero section: the canvas covers it, and the objects are found inside it. */
   section: HTMLElement;
-  look: Look;
   onReady: () => void;
   /** Called once if the device cannot keep up (about 45 fps); the layer then stops for good. */
   onDowngrade: () => void;
@@ -22,45 +21,19 @@ const DPR_CAP = 2;
 const MIN_FPS = 45;
 const FPS_WINDOW_MS = 2000;
 const WARMUP_MS = 700;
-/** Dot grid size in CSS pixels, as on the site's dotted motif. */
-const CELL_CSS_PX = 3;
 
-const PALETTES: Record<Look, Palette> = {
-  // Light greys: the halftone pass turns their lit brightness into dot size.
-  halftone: { body: 0x8c8c8c, dark: 0x262626, light: 0xe6e6e6, sheen: 0x9a9a9a },
-  // Graphite with off-white accents for a plain matte render.
-  matte: { body: 0x4f4f55, dark: 0x232326, light: 0xd2d1cc, sheen: 0x5c5c63 },
+/**
+ * Accent per item: the dominant colour of its stock token icon from CoinGecko (as served today):
+ * Take-Two's icon is black and white (a cool neutral), Netflix red, Apple grey, Amazon orange,
+ * Alphabet blue. Used only for the rim light and a faint tint; base surfaces stay neutral.
+ */
+const TINTS: Record<string, number> = {
+  "gta-6": 0xdfe4ee,
+  netflix: 0xe50914,
+  apple: 0xa9a9b2,
+  amazon: 0xff9900,
+  "google-play": 0x4285f4,
 };
-
-const HALFTONE_FRAG = /* glsl */ `
-  uniform sampler2D tScene;
-  uniform vec2 uRes;
-  uniform float uCell;
-  varying vec2 vUv;
-  const vec3 INK = vec3(0.925, 0.922, 0.906);   // off-white #ECEBE7
-  const vec3 BODY = vec3(0.13, 0.13, 0.145);     // graphite body under the dots
-  void main() {
-    vec2 frag = gl_FragCoord.xy;
-    float row = floor(frag.y / uCell);
-    vec2 off = vec2(mod(row, 2.0) * 0.5 * uCell, 0.0);
-    vec2 center = (floor((frag - off) / uCell) + 0.5) * uCell + off;
-    vec4 s = texture2D(tScene, center / uRes);
-    float a = s.a;
-    float lum = pow(clamp(dot(s.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0), 1.0 / 2.2);
-    float t = smoothstep(0.08, 0.92, lum);
-    float r = uCell * 0.5 * mix(0.12, 0.98, t) * step(0.05, a);
-    float d = length(frag - center);
-    float dotCov = (1.0 - smoothstep(r - 0.7, r + 0.7, d)) * a;
-    float bodyA = texture2D(tScene, frag / uRes).a * 0.55;
-    float alpha = dotCov + (1.0 - dotCov) * bodyA;
-    vec3 col = INK * dotCov + BODY * (1.0 - dotCov) * bodyA;
-    gl_FragColor = vec4(col, alpha);   // premultiplied
-  }
-`;
-const QUAD_VERT = /* glsl */ `
-  varying vec2 vUv;
-  void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
-`;
 
 type Item = {
   link: HTMLElement;
@@ -76,53 +49,76 @@ type Item = {
   scale: number;
 };
 
-function lights(scene: THREE.Scene) {
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x1a1a1a, 1.1));
-  const key = new THREE.DirectionalLight(0xffffff, 2.3);
-  key.position.set(-2.2, 3, 4);
-  const rim = new THREE.DirectionalLight(0xffffff, 3.4);
-  rim.position.set(3, 1.6, -3.2);
-  const fill = new THREE.DirectionalLight(0xffffff, 0.45);
-  fill.position.set(3, -1, 2.5);
-  scene.add(key, rim, fill);
+/** A soft round contact shadow, drawn in code (radial gradient), never an image file. */
+function shadowTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d")!;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, "rgba(0,0,0,0.62)");
+  grad.addColorStop(0.45, "rgba(0,0,0,0.3)");
+  grad.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
-export function startHero3D({ canvas, section, look, onReady, onDowngrade }: Options): () => void {
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: look === "matte", powerPreference: "high-performance" });
+function lights(scene: THREE.Scene, tint: THREE.Color) {
+  // Neutral key and fill; the item's colour only in the rim light behind it.
+  const key = new THREE.DirectionalLight(0xffffff, 2.4);
+  key.position.set(-2.4, 3.2, 3.6);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.35);
+  fill.position.set(3, -0.6, 2.2);
+  // Saturated accents (red, orange, blue) get a weaker rim than near-neutral ones.
+  const hsl = tint.getHSL({ h: 0, s: 0, l: 0 });
+  const strength = 1 - hsl.s * 0.45;
+  const rim = new THREE.DirectionalLight(tint, 3.2 * strength);
+  rim.position.set(2.6, 1.6, -3.6);
+  const rim2 = new THREE.DirectionalLight(tint, 1.1 * strength);
+  rim2.position.set(-3, 0.4, -2.8);
+  scene.add(key, fill, rim, rim2);
+}
+
+export function startHero3D({ canvas, section, onReady, onDowngrade }: Options): () => void {
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
 
-  const palette = PALETTES[look];
+  // Reflections: three.js's generated room environment, baked once and shared.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+  pmrem.dispose();
+  const shadowTex = shadowTexture();
+  const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.85 });
+  const shadowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+
   const links = [...section.querySelectorAll<HTMLElement>(".hero-floats-desktop .float[data-kind]")];
   const items: Item[] = links.flatMap((link, i) => {
     const kind = link.dataset.kind as ModelKind;
     const frame = link.querySelector<HTMLElement>(".float-frame");
     if (!frame || !KINDS.includes(kind)) return [];
+    const itemId = (link.getAttribute("href") ?? "").split("/").pop() ?? "";
+    const tint = new THREE.Color(TINTS[itemId] ?? 0xffffff);
     const scene = new THREE.Scene();
-    lights(scene);
-    const model = buildModel(kind, palette);
+    scene.environment = envTarget.texture;
+    scene.environmentIntensity = 0.38;
+    lights(scene, tint);
+    const { model, bottom, footprint } = buildModel(kind, { tint });
     scene.add(model);
+    const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+    shadow.position.y = bottom - 0.06;
+    shadow.scale.setScalar(footprint * 1.25);
+    scene.add(shadow);
     const camera = new THREE.PerspectiveCamera(30, 1.6, 0.1, 50);
-    camera.position.set(0, 0, 4.1);
+    camera.position.set(0, 0.6, 4.3);
+    camera.lookAt(0, -0.12, 0);
     return [{ link, frame, scene, camera, model, baseRot: model.rotation.clone(), phase: i * 1.7, idle: 0, yaw: 0, pitch: 0, scale: 1 }];
   });
-
-  // Halftone: render the models into a target, then one dot pass to the canvas.
-  const target = new THREE.WebGLRenderTarget(1, 1, { samples: 4 });
-  const quadMat = new THREE.ShaderMaterial({
-    uniforms: { tScene: { value: target.texture }, uRes: { value: new THREE.Vector2(1, 1) }, uCell: { value: CELL_CSS_PX } },
-    vertexShader: QUAD_VERT,
-    fragmentShader: HALFTONE_FRAG,
-    transparent: true,
-    premultipliedAlpha: true,
-    depthTest: false,
-    depthWrite: false,
-  });
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), quadMat);
-  const quadScene = new THREE.Scene();
-  quadScene.add(quad);
-  const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
   // Pointer: each model turns toward it.
   const pointer = { x: 0, y: 0, inside: false };
@@ -187,9 +183,6 @@ export function startHero3D({ canvas, section, look, onReady, onDowngrade }: Opt
     dpr = d;
     renderer.setPixelRatio(d);
     renderer.setSize(w, h, false);
-    target.setSize(Math.round(w * d), Math.round(h * d));
-    quadMat.uniforms.uRes.value.set(Math.round(w * d), Math.round(h * d));
-    quadMat.uniforms.uCell.value = CELL_CSS_PX * d;
   }
 
   function frame(now: number) {
@@ -200,15 +193,8 @@ export function startHero3D({ canvas, section, look, onReady, onDowngrade }: Opt
     last = now;
     const base = section.getBoundingClientRect();
 
-    if (look === "halftone") {
-      renderer.setRenderTarget(target);
-      renderer.setScissorTest(false);
-      renderer.clear();
-    } else {
-      renderer.setRenderTarget(null);
-      renderer.setScissorTest(false);
-      renderer.clear();
-    }
+    renderer.setScissorTest(false);
+    renderer.clear();
     renderer.setScissorTest(true);
 
     for (const it of items) {
@@ -244,23 +230,9 @@ export function startHero3D({ canvas, section, look, onReady, onDowngrade }: Opt
       if (x > width || yGl > height || x + w < 0 || yGl + h < 0) continue;
       it.camera.aspect = w / h;
       it.camera.updateProjectionMatrix();
-      if (look === "halftone") {
-        // Render targets take physical pixels.
-        renderer.setViewport(x * dpr, yGl * dpr, w * dpr, h * dpr);
-        renderer.setScissor(x * dpr, yGl * dpr, w * dpr, h * dpr);
-      } else {
-        renderer.setViewport(x, yGl, w, h);
-        renderer.setScissor(x, yGl, w, h);
-      }
+      renderer.setViewport(x, yGl, w, h);
+      renderer.setScissor(x, yGl, w, h);
       renderer.render(it.scene, it.camera);
-    }
-
-    if (look === "halftone") {
-      renderer.setRenderTarget(null);
-      renderer.setScissorTest(false);
-      renderer.setViewport(0, 0, width, height);
-      renderer.clear();
-      renderer.render(quadScene, quadCam);
     }
 
     if (!ready) {
@@ -309,9 +281,11 @@ export function startHero3D({ canvas, section, look, onReady, onDowngrade }: Opt
         }
       });
     }
-    target.dispose();
-    quadMat.dispose();
-    quad.geometry.dispose();
+    shadowGeo.dispose();
+    shadowMat.dispose();
+    shadowTex.dispose();
+    envTarget.dispose();
+    disposeSharedTextures();
     renderer.dispose();
   }
 

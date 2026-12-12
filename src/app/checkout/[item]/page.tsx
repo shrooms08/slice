@@ -5,6 +5,7 @@ import { CATALOGUE, findItem, type CatalogueItem } from "@/lib/catalogue";
 import { TEST_PRICE_USD } from "@/lib/payment";
 import { isTestMode } from "@/lib/server/env";
 import { Checkout } from "@/components/checkout/Checkout";
+import { TopoArt } from "@/components/ui/TopoArt";
 
 export function generateStaticParams() {
   return CATALOGUE.map((item) => ({ item: item.id }));
@@ -25,6 +26,7 @@ export default async function CheckoutPage({ params }: PageProps<"/checkout/[ite
 
   return (
     <section className="checkout panel panel-dark panel-first grain">
+      <TopoArt panel="checkout" />
       <div className="inner">
         <Suspense fallback={<div className="flex flex-col gap-4">{header}<p className="body-dark">Loading checkout...</p></div>}>
           <CheckoutWithMode item={item} header={header} />

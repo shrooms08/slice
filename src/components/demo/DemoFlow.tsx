@@ -13,6 +13,7 @@ import { OrderTicketShell, useStubDrop } from "@/components/orders/OrderTicket";
 import { objectLabel } from "@/components/shop/ShopTicket";
 import { OrderHistory, SlicesSummary } from "@/components/slices/SlicesView";
 import { Dock } from "@/components/ui/Dock";
+import { TopoArt } from "@/components/ui/TopoArt";
 import { CountUp, prefersReducedMotion } from "@/components/ui/motion";
 import { StubField, Ticket, TicketPrice } from "@/components/ui/Ticket";
 import { StockIcon } from "@/components/ui/TokenIcon";
@@ -98,6 +99,7 @@ export function DemoFlow() {
   if (error || !prices) {
     return (
       <section className="demo panel panel-dark panel-first grain">
+        <TopoArt panel="demo" />
         <div className="inner flex flex-col items-start gap-6">
           <SampleLabel />
           {error ? (
@@ -179,6 +181,7 @@ export function DemoFlow() {
   return (
     <>
       <section className="demo panel panel-dark panel-first grain">
+        <TopoArt panel="demo" />
         <div className="inner demo-grid">
           <div className="demo-copy">
             <div className="flex flex-wrap items-center justify-between gap-3">

@@ -3,12 +3,11 @@
 import { useEffect, useRef } from "react";
 
 /**
- * NEXT_PUBLIC_HERO_3D: "true" turns the 3D models on for capable desktops. Default (unset or
- * anything else): off. Side by side, the 3D models were not clearly better looking than the
- * dotted SVG objects, so the dotted objects stay the default. When off, the 3D chunk (three.js)
- * is never requested.
+ * NEXT_PUBLIC_HERO_3D: on by default ("true"); "false" turns the 3D layer off everywhere, and the
+ * 3D chunk (three.js) is then never requested. Capable desktops only; everyone else keeps the
+ * dotted SVG objects.
  */
-const ENABLED = process.env.NEXT_PUBLIC_HERO_3D === "true";
+const ENABLED = process.env.NEXT_PUBLIC_HERO_3D !== "false";
 /** Remembered when a device was too slow, so it stays on the dotted objects. */
 const DOWNGRADED_KEY = "slice-hero3d-off";
 
@@ -77,8 +76,6 @@ export function Hero3DLayer() {
       stop = startHero3D({
         canvas,
         section,
-        // Matte graphite: the halftone shading was tried and read as blurred dots at this size.
-        look: "matte",
         onReady: () => {
           section.dataset.hero3d = "on";
         },

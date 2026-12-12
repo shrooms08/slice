@@ -12,6 +12,7 @@ import { objectLabel } from "@/components/shop/ShopTicket";
 import { StockIcon } from "@/components/ui/TokenIcon";
 import { change24h } from "@/components/checkout/PayWithList";
 import { CountUp, Reveal } from "@/components/ui/motion";
+import { TopoArt } from "@/components/ui/TopoArt";
 
 const STATUS_LABEL: Record<string, string> = {
   paid: "Paid, getting your card",
@@ -33,6 +34,7 @@ type Props = {
 export function SlicesPanel({ children }: { children: React.ReactNode }) {
   return (
     <section className="slices-panel panel panel-dark panel-first grain">
+      <TopoArt panel="slices" />
       <div className="inner">{children}</div>
     </section>
   );
