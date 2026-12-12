@@ -52,10 +52,11 @@ export default function ShopPage() {
             <br />
             <span className="muted-dark">Each with a slice.</span>
           </h2>
-          <div className="grid gap-5 min-[720px]:grid-cols-3 min-[720px]:items-start">
-            <div className="desktop-only">
-              <Reveal>
-                <ShopTicket item={featured} tag="Featured" />
+          <div className="grid gap-5 min-[720px]:grid-cols-3">
+            {/* The featured ticket spans the full height of the two rows beside it. */}
+            <div className="desktop-only h-full">
+              <Reveal className="h-full">
+                <ShopTicket item={featured} tag="Featured" fill />
               </Reveal>
             </div>
             <div className="grid gap-5 min-[720px]:col-span-2 min-[720px]:grid-cols-2">

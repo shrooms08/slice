@@ -1,13 +1,18 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { BrandObject } from "@/components/brand/BrandObject";
+import { productImageFor } from "@/lib/product-images";
+import { ProductPhoto } from "./ProductPhoto";
 
 /**
- * The ticket's image slot: the item's own dithered object (original artwork, no brand marks).
- * The brand name stays in text beside it. `href` makes the object itself open the checkout,
+ * The ticket's image slot: the item's licensed photo when its manifest entry is complete
+ * (src/lib/product-images.ts), otherwise its dotted object (original artwork, no brand marks).
+ * The brand name stays in text beside it. `href` makes the slot itself open the checkout,
  * for tickets that are not links.
  */
 export function ProductThumb({ itemId, label, href }: { itemId: string; label: string; href?: string }) {
+  const image = productImageFor(itemId);
+  if (image) return <ProductPhoto image={image} label={label} href={href} />;
   return <BrandObject itemId={itemId} label={label} href={href} className="thumb" />;
 }
 

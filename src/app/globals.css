@@ -1893,3 +1893,34 @@ a.ticket:focus-visible {
     display: none;
   }
 }
+
+/* ---------- licensed product photos (ticket slot) ---------- */
+.thumb-photo {
+  position: relative;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+}
+/* One treatment for every photo, so they match the site: greyscale, slightly raised contrast. */
+.product-photo {
+  object-fit: cover;
+  border-radius: inherit;
+  filter: grayscale(1) contrast(1.12);
+}
+
+/* A ticket that fills its grid cell (the featured shop ticket): the paper grows, the price block
+   sits at its foot and the stub stays at the bottom, so the grid has no hole beside it. */
+.ticket-fill {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.ticket-fill .ticket-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.ticket-fill .ticket-caption {
+  margin-top: auto;
+  padding-top: clamp(18px, 6cqw, 30px);
+}

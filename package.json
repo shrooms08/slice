@@ -10,7 +10,9 @@
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"src/**/*.test.mts\"",
     "treasury:status": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/treasury-status.mjs",
     "treasury:buy": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/treasury-buy.mjs",
-    "cashback:retry": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/cashback-retry.mjs"
+    "cashback:retry": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/cashback-retry.mjs",
+    "images:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/images-check.mjs",
+    "images:readme": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/images-readme.mjs"
   },
   "dependencies": {
     "@solana/wallet-adapter-base": "^0.9.28",

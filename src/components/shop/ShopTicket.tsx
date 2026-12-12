@@ -18,7 +18,7 @@ export function objectLabel(item: CatalogueItem): string {
 }
 
 /** A shop ticket. Featured items show the exact price and cashback; others "From" and "5% back". */
-export function ShopTicket({ item, tag }: { item: CatalogueItem; tag?: string }) {
+export function ShopTicket({ item, tag, fill = false }: { item: CatalogueItem; tag?: string; fill?: boolean }) {
   const { packages, currency } = item.bitrefill;
   const featured = item.displayPrice != null;
   const price = featured ? item.displayPrice! : Math.min(...packages);
@@ -26,6 +26,7 @@ export function ShopTicket({ item, tag }: { item: CatalogueItem; tag?: string })
   const fmt = (n: number) => formatMoney(whole ? Math.round(n) : Math.round(n * 100) / 100, currency, { cents: !whole });
   return (
     <Ticket
+      className={fill ? "ticket-fill" : ""}
       href={`/checkout/${item.id}`}
       itemId={item.id}
       label={objectLabel(item)}
