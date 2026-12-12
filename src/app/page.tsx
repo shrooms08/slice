@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CATALOGUE } from "@/lib/catalogue";
 import { CheckoutPreview } from "@/components/shop/CheckoutPreview";
+import { ObjectRow } from "@/components/shop/ObjectRow";
 import { ShopTicket } from "@/components/shop/ShopTicket";
 import { DriftStub } from "@/components/ui/DriftStub";
 import { Reveal } from "@/components/ui/motion";
@@ -39,6 +40,8 @@ export default function ShopPage() {
           </div>
         </div>
       </section>
+
+      <ObjectRow />
 
       <section className="how panel panel-light grain">
         <div className="inner">

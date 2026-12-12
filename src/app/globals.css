@@ -234,7 +234,9 @@ main > .panel-first {
   display: flex;
   align-items: center;
   height: 44px;
-  padding-right: 4px;
+  padding: 0 8px;
+  margin-left: -8px;
+  border-radius: 999px;
   color: var(--off-white);
 }
 .nav-logo svg {
@@ -476,8 +478,10 @@ main > .panel-first {
   filter: drop-shadow(0 28px 56px rgba(0, 0, 0, 0.42)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.22));
   transition: transform 0.18s ease;
 }
-a.ticket:hover {
-  transform: translateY(-2px);
+@media (hover: hover) {
+  a.ticket:hover {
+    transform: translateY(-3px);
+  }
 }
 a.ticket:active {
   transform: scale(0.98);
@@ -540,21 +544,39 @@ a.ticket:active {
   width: 62px;
   height: 30px;
 }
+/* ---------- brand objects (dithered dots, tilt + ripple) ---------- */
+.obj {
+  display: block;
+  position: relative;
+  color: var(--off-white);
+  transform: perspective(520px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1);
+  will-change: transform;
+}
+.obj[data-tilting="true"] {
+  transition-duration: 0.14s;
+}
+.obj-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.obj-tile,
 .thumb {
   flex: none;
-  position: relative;
   isolation: isolate;
   overflow: hidden;
-  width: clamp(72px, 24cqw, 112px);
   aspect-ratio: 1.586;
   border-radius: 8px;
+  padding: 4%;
   background: linear-gradient(140deg, #2c2c30 0%, #131315 100%);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), 0 2px 6px rgba(0, 0, 0, 0.18);
-  display: flex;
-  align-items: flex-end;
-  padding: 0 0 clamp(6px, 1.8cqw, 9px) clamp(8px, 2.4cqw, 11px);
 }
-.thumb::before {
+.thumb {
+  width: clamp(72px, 24cqw, 112px);
+}
+.obj-tile::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -564,11 +586,31 @@ a.ticket:active {
   opacity: 0.22;
   mix-blend-mode: overlay;
 }
-.thumb span {
-  font-size: clamp(10.5px, 3cqw, 13px);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--off-white);
+.obj-icon {
+  flex: none;
+  width: 56px;
+  aspect-ratio: 1.6;
+  color: var(--ink);
+  border-radius: 6px;
+}
+/* Tickets lift and slide their stub out a little on hover, tap or keyboard focus. */
+.ticket[data-slide] .ticket-stub {
+  transform-origin: 24% 0;
+  transition: transform 0.34s cubic-bezier(0.3, 1.35, 0.5, 1);
+}
+.ticket[data-active="true"],
+a.ticket:focus-visible {
+  transform: translateY(-3px);
+}
+.ticket[data-slide][data-active="true"] .ticket-stub,
+.ticket[data-slide]:focus-visible .ticket-stub,
+.ticket[data-slide]:focus-within .ticket-stub {
+  transform: translateY(8px) rotate(0.6deg);
+}
+@media (hover: hover) {
+  .ticket[data-slide]:hover .ticket-stub {
+    transform: translateY(8px) rotate(0.6deg);
+  }
 }
 .ticket-title {
   font-size: clamp(22px, 7cqw, 34px);
@@ -1379,6 +1421,14 @@ a.ticket:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .obj {
+    transform: none !important;
+    transition: none;
+  }
+  .ticket[data-slide] .ticket-stub {
+    transform: translateY(8px) rotate(0.6deg);
+    transition: none;
+  }
   .reveal {
     opacity: 1;
     transform: none;
@@ -1427,4 +1477,237 @@ a.ticket:active {
 .demo-total.fit-total,
 .demo-slices .t-total.fit-total {
   font-size: min(clamp(56px, 8.4cqw, 116px), calc((100cqw - 48px) / (var(--chars, 6) * 0.6)));
+}
+
+/* ---------- home: the row of objects ---------- */
+.panel.object-row {
+  padding-left: 0;
+  padding-right: 0;
+  padding-bottom: 4px; /* the scroller keeps room below for the slid-out stubs */
+}
+.object-scroller {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 8px 20px 60px;
+  scroll-padding-inline: 20px;
+  scrollbar-width: none;
+  cursor: grab;
+}
+.object-scroller::-webkit-scrollbar {
+  display: none;
+}
+.object-scroller[data-dragging="true"] {
+  cursor: grabbing;
+  user-select: none;
+}
+.object-scroller[data-dragging="true"] a {
+  pointer-events: none;
+}
+.object-item {
+  flex: 0 0 clamp(224px, 66vw, 264px);
+}
+@media (max-width: 719.98px) {
+  .object-scroller {
+    scroll-snap-type: x mandatory;
+  }
+  .object-item {
+    scroll-snap-align: start;
+  }
+}
+@media (min-width: 720px) {
+  .object-scroller {
+    padding-inline: max(clamp(28px, 5vw, 64px), calc((100% - 1120px) / 2));
+    scroll-padding-inline: max(clamp(28px, 5vw, 64px), calc((100% - 1120px) / 2));
+  }
+  .object-item {
+    flex-basis: 248px;
+  }
+}
+.object-card {
+  display: block;
+  -webkit-user-drag: none;
+}
+.object-main {
+  z-index: 1;
+  padding: 14px 14px 18px;
+}
+.object-main .obj {
+  width: 100%;
+}
+.object-name {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.object-price {
+  font-size: 14px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ticket[data-slide] .object-stub {
+  position: relative;
+  z-index: -1;
+  margin-top: -44px;
+  padding: 16px 16px 16px;
+  transform: translateY(0);
+}
+.ticket[data-slide].object-card[data-active="true"] .object-stub,
+.ticket[data-slide].object-card:focus-visible .object-stub {
+  transform: translateY(42px) rotate(0.6deg);
+}
+@media (hover: hover) {
+  .ticket[data-slide].object-card:hover .object-stub {
+    transform: translateY(42px) rotate(0.6deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ticket[data-slide] .object-stub {
+    transform: translateY(42px) rotate(0.6deg);
+  }
+}
+
+/* Phones: the hero fills the first screen, so the row starts below the fold. */
+@media (max-width: 719.98px) {
+  .shop-hero {
+    min-height: calc(100svh - 44px);
+  }
+}
+
+/* ---------- logo intro overlay (first paint) ---------- */
+.intro {
+  display: none;
+}
+html[data-intro="play"] .intro {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  /* Safety net: clears itself even if JavaScript never runs. */
+  animation: intro-clear 0.32s ease-out 1.9s forwards;
+}
+.intro-bg {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #17171a 0%, #0f0f11 100%);
+}
+.intro-logo {
+  position: relative;
+  display: block;
+  width: min(440px, 62vw);
+  height: auto;
+  overflow: visible;
+  color: var(--off-white);
+  transform-origin: 0 0;
+}
+.intro-uncut {
+  animation: intro-uncut 1s ease-out both;
+}
+.intro-cut {
+  animation: intro-cut 1s linear both;
+}
+.intro-top {
+  animation: intro-top 1s ease-in-out both;
+}
+.intro-bot {
+  animation: intro-bot 1s ease-in-out both;
+}
+.intro-line {
+  stroke-dasharray: 1;
+  animation: intro-line 1s cubic-bezier(0.6, 0, 0.3, 1) both;
+}
+@keyframes intro-uncut {
+  0% { opacity: 0; transform: translateY(6px); }
+  26% { opacity: 1; transform: translateY(0); }
+  64% { opacity: 1; }
+  76%, 100% { opacity: 0; }
+}
+@keyframes intro-cut {
+  0%, 64% { opacity: 0; }
+  76%, 100% { opacity: 1; }
+}
+@keyframes intro-top {
+  0%, 64% { transform: translate(0, 0); }
+  76% { transform: translate(4.5px, 3.9px); }
+  100% { transform: translate(0, 0); }
+}
+@keyframes intro-bot {
+  0%, 64% { transform: translate(0, 0); }
+  76% { transform: translate(-1.5px, -1.3px); }
+  100% { transform: translate(0, 0); }
+}
+@keyframes intro-line {
+  0%, 24% { stroke-dashoffset: 1; opacity: 1; }
+  62% { stroke-dashoffset: 0; }
+  80% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes intro-clear {
+  to { opacity: 0; visibility: hidden; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-intro="play"] .intro {
+    display: none;
+  }
+}
+
+/* ---------- focus ---------- */
+/* One quiet ring everywhere, in the house colours: off-white on dark, ink on paper and light
+   panels. Only for keyboard focus (:focus-visible); never the browser's default blue box. */
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid rgba(236, 235, 231, 0.9);
+  outline-offset: 3px;
+}
+:where(.panel-light, .site-footer, .ticket-main, .ticket-stub, .stub-card, .token-list, .history-list, .order-card, .wallet-menu) :focus-visible {
+  outline-color: var(--ink);
+}
+.btn:focus-visible,
+.nav-link:focus-visible,
+.chip:focus-visible,
+.wallet-pill:focus-visible,
+.wallet-connect:focus-visible {
+  outline-offset: 2px;
+}
+a.ticket {
+  border-radius: 24px;
+}
+a.ticket:focus-visible {
+  outline-offset: 6px;
+}
+.obj:focus-visible {
+  outline-offset: 3px;
+}
+.history-toggle:focus-visible {
+  border-radius: 16px;
+  outline-offset: 4px;
+}
+.demo-dots button:focus-visible {
+  border-radius: 6px;
+  outline-offset: 0;
+}
+.wallet-adapter-modal :focus-visible {
+  outline: 2px solid rgba(236, 235, 231, 0.9) !important;
+  outline-offset: 2px;
+}
+
+/* Row cards: the focus ring wraps the card and its slid-out stub. */
+.object-card {
+  position: relative;
+}
+.object-card:focus-visible {
+  outline: none;
+}
+.object-card:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: -6px -6px -48px;
+  border-radius: 28px;
+  outline: 2px solid rgba(236, 235, 231, 0.9);
+  pointer-events: none;
 }

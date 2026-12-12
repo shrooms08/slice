@@ -6,9 +6,14 @@ import { cashbackValue } from "@/lib/pricing";
 import { CountUp } from "@/components/ui/motion";
 import { StubField, Ticket, TicketPrice } from "@/components/ui/Ticket";
 
-/** Brand shown on the product tile. GTA 6 sells an Xbox card, so its tile says Xbox. */
+/** The card's brand. GTA 6 sells an Xbox card, so its card brand is Xbox. */
 export function tileBrand(item: CatalogueItem): string {
   return item.id === "gta-6" ? "Xbox" : item.name;
+}
+
+/** Accessible name for an item's object, e.g. "Xbox gift card". */
+export function objectLabel(item: CatalogueItem): string {
+  return `${tileBrand(item)} gift card`;
 }
 
 /** A shop ticket. Featured items show the exact price and cashback; others "From" and "5% back". */
@@ -21,7 +26,8 @@ export function ShopTicket({ item, tag }: { item: CatalogueItem; tag?: string })
   return (
     <Ticket
       href={`/checkout/${item.id}`}
-      brand={tileBrand(item)}
+      itemId={item.id}
+      label={objectLabel(item)}
       title={item.name}
       subtitle={featured ? item.cardLabel : "Gift card"}
       tag={tag}

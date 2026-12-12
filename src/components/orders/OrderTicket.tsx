@@ -16,7 +16,9 @@ export function useStubDrop(delivered: boolean): boolean {
 }
 
 type Props = {
-  brand: string;
+  itemId: string;
+  /** Accessible name of the object, e.g. "Xbox gift card". */
+  label: string;
   title: string;
   status: string;
   testCard?: boolean;
@@ -29,12 +31,12 @@ type Props = {
 };
 
 /** The order ticket: card and code on paper, the slice and order number on the stub that drops. */
-export function OrderTicketShell({ brand, title, status, testCard, code, cashback, orderNo, dropped }: Props) {
+export function OrderTicketShell({ itemId, label, title, status, testCard, code, cashback, orderNo, dropped }: Props) {
   return (
-    <div className="ticket ticket-order card-panel">
+    <div className="ticket ticket-order card-panel" data-tilt-root="">
       <div className="ticket-main">
         <div className="flex items-center gap-[clamp(12px,4cqw,18px)]">
-          <ProductThumb brand={brand} />
+          <ProductThumb itemId={itemId} label={label} href={`/checkout/${itemId}`} />
           <div className="min-w-0 flex-1">
             <h2 className="ticket-title">{title}</h2>
             <div className="ticket-sub">{status}</div>

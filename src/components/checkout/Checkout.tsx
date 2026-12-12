@@ -10,7 +10,7 @@ import { cashbackValue } from "@/lib/pricing";
 import { formatMoney, formatTokenAmount } from "@/lib/format";
 import { CountUp, Reveal } from "@/components/ui/motion";
 import { StubField, Ticket, TicketPrice } from "@/components/ui/Ticket";
-import { tileBrand } from "@/components/shop/ShopTicket";
+import { objectLabel } from "@/components/shop/ShopTicket";
 import { OpenInWallet } from "./OpenInWallet";
 import { PackagePicker } from "./PackagePicker";
 import { PayWithList } from "./PayWithList";
@@ -62,7 +62,8 @@ export function Checkout({ item, testPriceUsd, header }: Props) {
   const summary = (
     <Reveal>
       <Ticket
-        brand={tileBrand(item)}
+        itemId={item.id}
+        label={objectLabel(item)}
         title={item.name}
         subtitle={item.cardLabel}
         stub={

@@ -1,18 +1,23 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { BrandObject } from "@/components/brand/BrandObject";
 
-/** Product tile: the supplier image slot. The supplier API has no image URLs for our products, so
- * this is the design's neutral graphite tile with the brand name in text (no logos, no artwork). */
-export function ProductThumb({ brand }: { brand: string }) {
-  return (
-    <div className="thumb" role="img" aria-label={`${brand} gift card`}>
-      <span>{brand}</span>
-    </div>
-  );
+/**
+ * The ticket's image slot: the item's own dithered object (original artwork, no brand marks).
+ * The brand name stays in text beside it. `href` makes the object itself open the checkout,
+ * for tickets that are not links.
+ */
+export function ProductThumb({ itemId, label, href }: { itemId: string; label: string; href?: string }) {
+  return <BrandObject itemId={itemId} label={label} href={href} className="thumb" />;
 }
 
 type TicketProps = {
-  brand: string;
+  /** Catalogue item id: picks the object in the image slot. */
+  itemId: string;
+  /** Accessible name of the object, e.g. "Xbox gift card". */
+  label: string;
+  /** Link for the object when the ticket itself is not a link. */
+  objectHref?: string;
   title: ReactNode;
   subtitle?: ReactNode;
   tag?: string;
@@ -28,12 +33,12 @@ type TicketProps = {
 };
 
 /** The ticket: paper main part and grey stub, joined by notches and a dashed tear line. */
-export function Ticket({ brand, title, subtitle, tag, children, stub, barcode = true, href, className = "", stubClassName = "", stubProps }: TicketProps) {
+export function Ticket({ itemId, label, objectHref, title, subtitle, tag, children, stub, barcode = true, href, className = "", stubClassName = "", stubProps }: TicketProps) {
   const body = (
     <>
       <div className="ticket-main">
         <div className="flex items-center gap-[clamp(12px,4cqw,18px)]">
-          <ProductThumb brand={brand} />
+          <ProductThumb itemId={itemId} label={label} href={href ? undefined : objectHref} />
           <div className="min-w-0 flex-1">
             <div className="ticket-title">{title}</div>
             {subtitle && <div className="ticket-sub">{subtitle}</div>}
@@ -51,12 +56,16 @@ export function Ticket({ brand, title, subtitle, tag, children, stub, barcode = 
   );
   if (href) {
     return (
-      <Link href={href} className={`ticket ${className}`}>
+      <Link href={href} className={`ticket ${className}`} data-tilt-root="" data-slide="">
         {body}
       </Link>
     );
   }
-  return <div className={`ticket ${className}`}>{body}</div>;
+  return (
+    <div className={`ticket ${className}`} data-tilt-root="" data-slide="">
+      {body}
+    </div>
+  );
 }
 
 /** A labelled field on a ticket stub (DM Mono label, Host Grotesk value). */

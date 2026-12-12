@@ -1,32 +1,21 @@
 "use client";
 
-import { use, useCallback, useEffect, useId, useRef, useState } from "react";
+import { use, useCallback, useEffect, useId, useRef } from "react";
 import { browser } from "react-dom";
 import { CLIP_ABOVE, CLIP_BELOW, LOGO_CUT, LOGO_UNCUT, LOGO_VIEWBOX } from "@/lib/logo-paths";
 
 /**
- * The logo intro (design spec, motion 1).
- * - overlay: once per browser session (sessionStorage "slice-intro"), never blocks interaction
- *   (pointer-events none), then flies into the nav logo while the backdrop fades.
- * - stage: for /logo-intro, plays centred on a dark panel with a Replay button.
- * prefers-reduced-motion: no overlay at all; the stage shows the end state.
+ * The logo intro on its own stage, for /logo-intro: plays centred on a dark panel with a Replay
+ * button (design spec, motion 1). The first-load overlay is IntroOverlay.
+ * prefers-reduced-motion: the stage shows the end state.
  * 0–260ms uncut "slice" fades up 6px; 240–620ms a 1.1px line draws along the cut; 640–760ms
  * uncut → cut logo, the pieces shift apart along the cut and settle by 1000ms; 1000–1400ms flight.
  */
-export function LogoIntro({ mode }: { mode: "overlay" | "stage" }) {
-  // Session storage and motion preferences live in the browser: render there only.
+export function LogoIntro({ mode }: { mode: "stage" }) {
+  // Motion preferences live in the browser: render there only.
   use(browser("The logo intro plays in the browser."));
   const stage = mode === "stage";
-  const uid = useId().replace(/:/g, "");
-  // Overlay: play once per session, never under reduced motion.
-  const [show, setShow] = useState(() => {
-    if (stage) return true;
-    let played = false;
-    try {
-      played = Boolean(sessionStorage.getItem("slice-intro"));
-    } catch {}
-    return !played && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  });
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const bgRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const uncutRef = useRef<SVGGElement>(null);
@@ -60,39 +49,14 @@ export function LogoIntro({ mode }: { mode: "overlay" | "stage" }) {
     A(line, [{ strokeDashoffset: 1, opacity: 1, offset: 0 }, { strokeDashoffset: 1, offset: 0.24 }, { strokeDashoffset: 0, offset: 0.62 }, { strokeDashoffset: 0, opacity: 1, offset: 0.8 }, { strokeDashoffset: 0, opacity: 0, offset: 1 }], { duration: D, easing: "cubic-bezier(.6,0,.3,1)" });
     A(top, [{ transform: "translate(0px,0px)", offset: 0 }, { transform: "translate(0px,0px)", offset: 0.64 }, { transform: "translate(4.5px,3.9px)", offset: 0.76 }, { transform: "translate(0px,0px)", offset: 1 }], { duration: D, easing: "ease-in-out" });
     A(bot, [{ transform: "translate(0px,0px)", offset: 0 }, { transform: "translate(0px,0px)", offset: 0.64 }, { transform: "translate(-1.5px,-1.3px)", offset: 0.76 }, { transform: "translate(0px,0px)", offset: 1 }], { duration: D, easing: "ease-in-out" });
-    if (stage) return;
-    const target = document.querySelector("[data-slice-logo]");
-    if (target) {
-      const a = svg.getBoundingClientRect();
-      const b = target.getBoundingClientRect();
-      if (a.width && b.width) {
-        A(svg, [{ transform: "translate(0px,0px) scale(1)" }, { transform: `translate(${b.left - a.left}px,${b.top - a.top}px) scale(${b.width / a.width})` }], { delay: D, duration: 400, easing: "cubic-bezier(.6,0,.2,1)" });
-      }
-    }
-    A(bg, [{ opacity: 1 }, { opacity: 0 }], { delay: D + 80, duration: 320, easing: "ease-out" });
-    A(svg, [{ opacity: 1 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], { delay: D, duration: 420 });
-    const t = setTimeout(() => setShow(false), D + 440);
-    return () => clearTimeout(t);
-  }, [stage]);
-
-  // Mark the session once the overlay starts, so it never plays again in this session.
-  useEffect(() => {
-    if (stage || !show) return;
-    try {
-      sessionStorage.setItem("slice-intro", "1");
-    } catch {}
-  }, [stage, show]);
+  }, []);
 
   useEffect(() => {
-    if (!show) return;
-    const cleanup = play();
-    return () => {
-      cleanup?.();
-      anims.current.forEach((a) => a.cancel());
-    };
-  }, [show, play]);
+    play();
+    const list = anims.current;
+    return () => list.forEach((a) => a.cancel());
+  }, [play]);
 
-  if (!show) return null;
   return (
     <div
       className={stage ? "logo-intro-stage" : "logo-intro-overlay"}

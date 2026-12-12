@@ -72,7 +72,8 @@ function OrderTicket({ order, waiting }: { order: PublicOrder; waiting: boolean 
   ) : null;
   return (
     <OrderTicketShell
-      brand={brand}
+      itemId={order.item.id}
+      label={`${brand} gift card`}
       title={title}
       status={waiting ? "Getting your card" : "Delivered"}
       testCard={order.testMode}

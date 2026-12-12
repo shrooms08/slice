@@ -7,6 +7,8 @@ import { findItem } from "@/lib/catalogue";
 import { formatMoney, formatMoneyPrecise, formatTokenAmount } from "@/lib/format";
 import { headline, totals, type Holding } from "@/lib/slices";
 import { CoinGeckoAttribution } from "@/components/CoinGeckoAttribution";
+import { BrandObject } from "@/components/brand/BrandObject";
+import { objectLabel } from "@/components/shop/ShopTicket";
 import { change24h } from "@/components/checkout/PayWithList";
 import { CountUp, Reveal } from "@/components/ui/motion";
 
@@ -111,10 +113,13 @@ function HoldingStub({ holding: h }: { holding: Holding }) {
   const item = findItem(h.itemId);
   const line = item ? headline(item, h.value) : null;
   return (
-    <div className="holding stub-card">
+    <div className="holding stub-card" data-tilt-root="">
       <span className="tear" aria-hidden />
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="stub-company">{h.company}</span>
+      <div className="flex items-center justify-between gap-3">
+        <span className="flex min-w-0 items-center gap-2.5">
+          {item && <BrandObject itemId={item.id} label={objectLabel(item)} href={`/checkout/${item.id}`} variant="icon" />}
+          <span className="stub-company">{h.company}</span>
+        </span>
         <span className="stub-amount">{formatMoneyPrecise(h.value.usd, "USD")}</span>
       </div>
       {line && (

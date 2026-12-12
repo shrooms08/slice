@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { DM_Mono, Host_Grotesk } from "next/font/google";
 import { SolanaProviders } from "@/components/providers/SolanaProviders";
-import { LogoIntro } from "@/components/brand/LogoIntro";
+import { INTRO_SCRIPT, IntroOverlay } from "@/components/brand/IntroOverlay";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { TestModeBanner } from "@/components/layout/TestModeBanner";
@@ -32,8 +32,13 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${hostGrotesk.variable} ${dmMono.variable} antialiased`}>
+    // suppressHydrationWarning: the intro script may set data-intro on <html> before hydration.
+    <html lang="en" className={`${hostGrotesk.variable} ${dmMono.variable} antialiased`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: INTRO_SCRIPT }} />
+      </head>
       <body>
+        <IntroOverlay />
         <SolanaProviders>
           <Suspense fallback={null}>
             <TestModeBanner />
@@ -43,9 +48,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <main className="flex flex-1 flex-col gap-2 min-[720px]:gap-4">{children}</main>
             <SiteFooter />
           </div>
-          <Suspense fallback={null}>
-            <LogoIntro mode="overlay" />
-          </Suspense>
         </SolanaProviders>
       </body>
     </html>

@@ -10,7 +10,7 @@ import { holdingValue, type Holding } from "@/lib/slices";
 import { change24h, formatTokenShort, PayWithList } from "@/components/checkout/PayWithList";
 import type { PayRow } from "@/components/checkout/rows";
 import { OrderTicketShell, useStubDrop } from "@/components/orders/OrderTicket";
-import { tileBrand } from "@/components/shop/ShopTicket";
+import { objectLabel } from "@/components/shop/ShopTicket";
 import { OrderHistory, SlicesSummary } from "@/components/slices/SlicesView";
 import { Dock } from "@/components/ui/Dock";
 import { CountUp, prefersReducedMotion } from "@/components/ui/motion";
@@ -223,7 +223,9 @@ export function DemoFlow() {
                 </p>
                 <PayWithList rows={rows} suggested={suggested?.key ?? null} selected={selected?.key ?? null} onSelect={setChosen} disabled={false} charge={{ value: 80, currency: "USD" }} />
                 <Ticket
-                  brand={tileBrand(gta)}
+                  itemId={gta.id}
+                  label={objectLabel(gta)}
+                  objectHref={`/checkout/${gta.id}`}
                   title={gta.name}
                   subtitle={gta.cardLabel}
                   stub={
@@ -337,7 +339,8 @@ function OrderStep({ cashbackUsd, cashbackTtwo }: { cashbackUsd: number; cashbac
   return (
     <div className="demo-step">
       <OrderTicketShell
-        brand="Xbox"
+        itemId="gta-6"
+        label="Xbox gift card"
         title="GTA 6 · $80 Xbox card"
         status="Delivered"
         code={code}
