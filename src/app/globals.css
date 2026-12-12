@@ -1860,3 +1860,36 @@ a.ticket:focus-visible {
     transition: none;
   }
 }
+
+/* The sixth float only where it has room. */
+@media (max-width: 1279.98px) {
+  .float-wide {
+    display: none;
+  }
+}
+
+/* ---------- hero 3D layer (lazy, capable desktops only) ---------- */
+.hero-3d-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.7s ease;
+}
+.hero-floats-desktop .float .obj {
+  transition: opacity 0.7s ease, transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+/* Ready: the dotted SVG drawings fade out as the models fade in; nothing moves or resizes. */
+.shop-hero[data-hero3d="on"] .hero-3d-canvas {
+  opacity: 1;
+}
+.shop-hero[data-hero3d="on"] .hero-floats-desktop .float .obj {
+  opacity: 0;
+}
+@media (max-width: 1023.98px) {
+  .hero-3d-canvas {
+    display: none;
+  }
+}

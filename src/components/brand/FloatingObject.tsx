@@ -5,7 +5,7 @@ import Link from "next/link";
 import { CASHBACK_RATE, CATALOGUE } from "@/lib/catalogue";
 import { StockIcon } from "@/components/ui/TokenIcon";
 import { BrandObject } from "./BrandObject";
-import { FLOAT_OBJECT } from "./objects";
+import { FLOAT_OBJECT, type ObjectKind } from "./objects";
 
 export type FloatPlacement = {
   itemId: string;
@@ -20,6 +20,10 @@ export type FloatPlacement = {
   delay: number;
   /** Phones: no resting tag (it would sit on text); it shows only when the object is opened. */
   compact?: boolean;
+  /** Draw another object than the item's floating default (the sixth float is a controller). */
+  kind?: ObjectKind;
+  /** Only where there is room for it (1280px and up). */
+  wide?: boolean;
 };
 
 /**
@@ -29,9 +33,10 @@ export type FloatPlacement = {
  * the tag expands to the item and its cashback. Click, Enter or second tap: that checkout.
  * Reduced motion: static, still a link.
  */
-export function FloatingObject({ itemId, at, rot, dx, dy, dur, delay, compact = false }: FloatPlacement) {
+export function FloatingObject({ itemId, at, rot, dx, dy, dur, delay, compact = false, kind, wide = false }: FloatPlacement) {
   const item = CATALOGUE.find((i) => i.id === itemId);
   if (!item) return null;
+  const drawn = kind ?? FLOAT_OBJECT[item.id];
   const company = item.stock.company;
   const pct = Math.round(CASHBACK_RATE * 100);
   const long = `${item.name} · ${pct}% back in ${company} stock`;
@@ -47,9 +52,10 @@ export function FloatingObject({ itemId, at, rot, dx, dy, dur, delay, compact = 
   return (
     <Link
       href={`/checkout/${item.id}`}
-      className={`float${compact ? " float-compact" : ""}`}
+      className={`float${compact ? " float-compact" : ""}${wide ? " float-wide" : ""}`}
       style={style}
       data-tilt-root=""
+      data-kind={drawn}
       aria-label={`${long}. Open checkout`}
     >
       <span className="float-drift">
@@ -61,7 +67,7 @@ export function FloatingObject({ itemId, at, rot, dx, dy, dur, delay, compact = 
               <i aria-hidden />
               <i aria-hidden />
               <i aria-hidden />
-              <BrandObject itemId={item.id} kind={FLOAT_OBJECT[item.id]} variant="float" label={`${item.name} object`} />
+              <BrandObject itemId={item.id} kind={drawn} variant="float" label={`${item.name} object`} />
               <span className="float-badge">
                 <StockIcon itemId={item.id} size={compact ? 14 : 20} />
               </span>
@@ -92,13 +98,15 @@ const DESKTOP: FloatPlacement[] = [
   { itemId: "apple", at: { right: 352, top: 196, width: 110 }, rot: -6, dx: 8, dy: -10, dur: 24, delay: -7 },
   { itemId: "amazon", at: { left: 0, top: 556, width: 120 }, rot: 6, dx: 14, dy: -6, dur: 28, delay: -15 },
   { itemId: "google-play", at: { left: 300, top: 566, width: 104 }, rot: -4, dx: -12, dy: -6, dur: 20, delay: -5 },
+  // The sixth: a game controller, in the top band right of the TV, where there is room (1280px+).
+  { itemId: "gta-6", kind: "controller", wide: true, at: { left: 548, top: -46, width: 132 }, rot: 7, dx: -10, dy: 8, dur: 25, delay: -13 },
 ];
 
 export function HeroFloatsDesktop() {
   return (
     <div className="hero-floats hero-floats-desktop" role="group" aria-label="The cards">
       {DESKTOP.map((p) => (
-        <FloatingObject key={p.itemId} {...p} />
+        <FloatingObject key={`${p.itemId}-${p.kind ?? ""}`} {...p} />
       ))}
     </div>
   );
