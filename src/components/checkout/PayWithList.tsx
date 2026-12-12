@@ -59,7 +59,7 @@ export function PayWithList({ rows, suggested, selected, onSelect, disabled, cha
                   <span className="whitespace-nowrap">{formatTokenShort(r.balance)} {r.symbol}</span> · <span className="whitespace-nowrap">{change24h(r.change24hPct)}</span>
                 </span>
               </span>
-              <span className="flex flex-col items-end gap-1 text-right">
+              <span className="token-row-right flex flex-col items-end gap-1 text-right">
                 <span className="token-cost">
                   {formatTokenShort(r.cost)} {r.symbol}
                 </span>

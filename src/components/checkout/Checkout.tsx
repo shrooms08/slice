@@ -2,12 +2,14 @@
 
 import { use, useEffect, useState, type ReactNode } from "react";
 import { browser } from "react-dom";
+import Link from "next/link";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { WalletReadyState } from "@solana/wallet-adapter-base";
 import type { CatalogueItem } from "@/lib/catalogue";
 import { cashbackValue } from "@/lib/pricing";
 import { formatMoney, formatTokenAmount } from "@/lib/format";
+import { emptyStateMessage } from "@/lib/checkout-tokens";
 import { CountUp, Reveal } from "@/components/ui/motion";
 import { StubField, Ticket, TicketPrice } from "@/components/ui/Ticket";
 import { StockIcon } from "@/components/ui/TokenIcon";
@@ -194,23 +196,38 @@ function ConnectedTokens({ address, charge, payment: { state: payment, reset }, 
         </button>
       </div>
     );
-  } else if (tokens.data.tokens.length === 0) {
-    body = <p className="body-dark">No tokens worth at least {formatMoney(tokens.data.minValueUsd, "USD")} with a known price in this wallet.</p>;
   } else {
     const { rows, suggested } = buildRows(tokens.data, charge);
     selectedRow = rows.find((r) => r.key === chosen && r.affordable) ?? rows.find((r) => r.key === suggested) ?? null;
+    // No token can pay: say what is missing, with the figures from the SOL requirement estimate.
+    // Listed tokens that cannot pay stay visible above it, disabled with their own reason.
+    const empty = rows.some((r) => r.affordable) ? null : (
+      <div className="checkout-empty flex flex-col items-start gap-2" role="status">
+        <p className="body-dark">
+          {emptyStateMessage({ address, charge, solLamports: tokens.data.solLamports, requirementLamports: tokens.data.solRequirement.token.total })}
+        </p>
+        <Link href="/demo" className="link-under text-[15px] font-semibold">
+          Try the demo, no wallet needed
+        </Link>
+      </div>
+    );
     body = (
-      <PayWithList
-        rows={rows}
-        suggested={suggested}
-        selected={selectedRow?.key ?? null}
-        charge={charge}
-        onSelect={(key) => {
-          setChosen(key);
-          if (payment.step === "error") reset();
-        }}
-        disabled={locked}
-      />
+      <>
+        {rows.length > 0 && (
+          <PayWithList
+            rows={rows}
+            suggested={suggested}
+            selected={selectedRow?.key ?? null}
+            charge={charge}
+            onSelect={(key) => {
+              setChosen(key);
+              if (payment.step === "error") reset();
+            }}
+            disabled={locked}
+          />
+        )}
+        {empty}
+      </>
     );
   }
 

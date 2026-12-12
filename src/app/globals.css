@@ -1218,6 +1218,12 @@ a.ticket:focus-visible {
 .token-row[data-disabled="true"] {
   cursor: not-allowed;
 }
+/* The cost and its reason: at most half the row, so a long reason wraps instead of pushing
+   the token's balance under it. */
+.token-row-right {
+  min-width: 0;
+  max-width: 45%;
+}
 /* Dim the disabled row, but keep the reason it is disabled at full contrast. */
 .token-row[data-disabled="true"] :is(.radio, .token-name, .token-ticker, .token-cost, .token-meta:not(.token-shortfall), .tag) {
   opacity: 0.45;

@@ -15,8 +15,10 @@ import { getWalletBalances } from "@/lib/server/solana-balances";
 import { estimateRequirements } from "@/lib/server/fee-requirement";
 import { json, jsonError, parseSolanaAddress, upstreamError } from "@/lib/server/api";
 import { shortenAddress } from "@/lib/format";
+import { listableTokens, minTokenValueUsd } from "@/lib/checkout-tokens";
+import { TEST_PRICE_USD } from "@/lib/payment";
+import { isTestMode } from "@/lib/server/env";
 
-const MIN_VALUE_USD = 0.5;
 const MAX_TOKENS = 15;
 /** Wallets full of spam tokens would cost one credit per 30 mints: price at most this many. */
 const MAX_MINTS_TO_PRICE = 120;
@@ -109,7 +111,9 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const worthEnough = priced.filter((t) => t.value.usd >= MIN_VALUE_USD);
+    // TEST_MODE: any token worth the test charge plus the swap margin. Otherwise the $0.50 floor.
+    const minValueUsd = minTokenValueUsd(isTestMode() ? TEST_PRICE_USD : null);
+    const worthEnough = listableTokens(priced, minValueUsd);
     worthEnough.sort((a, b) => b.value.usd - a.value.usd);
     const tokens = worthEnough.slice(0, MAX_TOKENS);
 
@@ -139,7 +143,7 @@ export async function GET(request: NextRequest) {
         unpriced,
         overLimit: worthEnough.length - tokens.length,
       },
-      minValueUsd: MIN_VALUE_USD,
+      minValueUsd,
       solLamports: balances.lamports,
       solRequirement,
       pricedAt: new Date(oldest).toISOString(),
