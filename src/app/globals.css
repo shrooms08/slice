@@ -1711,3 +1711,73 @@ a.ticket:focus-visible {
   outline: 2px solid rgba(236, 235, 231, 0.9);
   pointer-events: none;
 }
+
+/* ---------- home: how it works ---------- */
+/* The one place outside ticket stubs that uses monospace labels. */
+.how-wheel {
+  position: absolute;
+  top: clamp(-300px, -18cqw, -150px);
+  left: clamp(-300px, -16cqw, -140px);
+  width: clamp(520px, 52cqw, 760px);
+  height: auto;
+  pointer-events: none;
+  fill: none;
+  stroke: rgba(11, 11, 12, 0.09);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.how-wheel * {
+  vector-effect: non-scaling-stroke;
+}
+.how-label {
+  font-family: var(--font-dm-mono), ui-monospace, monospace;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+}
+.how-muted {
+  color: var(--grey-500);
+}
+.how-cards {
+  margin-top: clamp(32px, 5cqw, 64px);
+  display: grid;
+  gap: 16px;
+}
+@media (min-width: 720px) {
+  .how-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.how-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: clamp(22px, 2.4cqw, 30px);
+  border-radius: 24px;
+  background: rgba(251, 251, 249, 0.72);
+  border: 1px solid rgba(11, 11, 12, 0.06);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 10px 28px rgba(11, 11, 12, 0.05);
+}
+.how-card-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--font-dm-mono), ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--mono-label);
+}
+.how-card-title {
+  margin-top: clamp(20px, 3cqw, 40px);
+  font-size: clamp(24px, 2.2cqw, 30px);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+}
+.how-card-body {
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}

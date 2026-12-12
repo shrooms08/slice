@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CATALOGUE } from "@/lib/catalogue";
 import { CheckoutPreview } from "@/components/shop/CheckoutPreview";
+import { HowItWorks } from "@/components/shop/HowItWorks";
 import { ObjectRow } from "@/components/shop/ObjectRow";
 import { ShopTicket } from "@/components/shop/ShopTicket";
 import { DriftStub } from "@/components/ui/DriftStub";
@@ -43,18 +44,7 @@ export default function ShopPage() {
 
       <ObjectRow />
 
-      <section className="how panel panel-light grain">
-        <div className="inner">
-          <p className="label-light mb-4">How it works</p>
-          <ol className="border-t border-black/10">
-            {["Pick a card.", "Pay with any token.", "Get your slice."].map((line) => (
-              <li key={line} className="t-h2 border-b border-black/10 py-[clamp(14px,2.4cqw,28px)]">
-                {line}
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
+      <HowItWorks />
 
       <section id="shop" className="shop panel panel-dark grain scroll-mt-24">
         <div className="inner flex flex-col gap-8">
