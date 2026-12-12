@@ -58,7 +58,10 @@ export function headline(item: Pick<CatalogueItem, "slice" | "stock">, value: { 
   const m = inCurrency(s.currency) / s.monthlyPrice;
   return {
     text: `Your slices are worth ${months(m)} ${m >= 0.995 && m < 1.005 ? "month" : "months"} of ${s.service}`,
-    basis: `based on a ${money(s.monthlyPrice, s.currency)}/month plan`,
+    basis:
+      s.priceCheck === "official"
+        ? `based on a ${money(s.monthlyPrice, s.currency)}/month plan`
+        : `based on an example plan price of ${money(s.monthlyPrice, s.currency)}/month`,
   };
 }
 

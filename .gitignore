@@ -1,3 +1,17 @@
 .env
 node_modules
 .next
+
+# macOS
+.DS_Store
+
+# Large design mockups and reference images (kept locally, not in the repo).
+# A logo file, if added, stays committed.
+/design/*
+!/design/logo.svg
+
+# Local browser and review reports
+/.gstack/
+
+# Local env files
+.env*.local

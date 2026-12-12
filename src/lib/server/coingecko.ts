@@ -9,6 +9,7 @@ import { CATALOGUE } from "@/lib/catalogue";
 import type { FiatPrice } from "@/lib/api-types";
 import { coingeckoApiKey } from "@/lib/server/env";
 import { iconUrl } from "@/lib/token-icon";
+import { SAMPLE_TOKENS } from "@/lib/sample-tokens";
 import { cached, cachedMany } from "@/lib/server/ttl-cache";
 
 const BASE_URL = "https://pro-api.coingecko.com/api/v3";
@@ -46,11 +47,13 @@ export class CoinGeckoError extends Error {
 async function cgGet(path: string, query: Record<string, string> = {}): Promise<unknown> {
   const url = new URL(BASE_URL + path);
   for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+  // Read the key before the request, so a missing key surfaces as such, not as a network error.
+  const apiKey = coingeckoApiKey();
   let res: Response;
   try {
     res = await fetch(url, {
       method: "GET",
-      headers: { Accept: "application/json", "x-cg-pro-api-key": coingeckoApiKey() },
+      headers: { Accept: "application/json", "x-cg-pro-api-key": apiKey },
       cache: "no-store",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -111,16 +114,19 @@ export function eurPerUsd(coins: CoinPrices): number {
 
 // ---------- coin icons (SOL + catalogue stocks) ----------
 
+/** Coins whose icons are shown: SOL, every catalogue stock and the demo's sample tokens. */
+const ICON_COIN_IDS = [...new Set([...COIN_IDS, ...SAMPLE_TOKENS.map((t) => t.coingeckoId)])].sort();
+
 /**
- * Icon URL per coin id, from /coins/markets (field `image`), for SOL and every catalogue stock.
- * Cached for 24 hours. Coins without a usable image are left out.
+ * Icon URL per coin id, from /coins/markets (field `image`), for SOL, every catalogue stock and
+ * the demo's sample tokens. Cached for 24 hours. Coins without a usable image are left out.
  */
 export function getCoinImages(): Promise<Record<string, string>> {
-  return cached(`cg:coin-images:${COIN_IDS.join(",")}`, TOKEN_INFO_TTL_MS, async () => {
+  return cached(`cg:coin-images:${ICON_COIN_IDS.join(",")}`, TOKEN_INFO_TTL_MS, async () => {
     const rows = (await cgGet("/coins/markets", {
       vs_currency: "usd",
-      ids: COIN_IDS.join(","),
-      per_page: String(COIN_IDS.length),
+      ids: ICON_COIN_IDS.join(","),
+      per_page: String(ICON_COIN_IDS.length),
     })) as { id?: string; image?: unknown }[];
     const out: Record<string, string> = {};
     for (const row of Array.isArray(rows) ? rows : []) {

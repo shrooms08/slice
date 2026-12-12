@@ -3,7 +3,7 @@ import { CATALOGUE } from "@/lib/catalogue";
 import { CheckoutPreview } from "@/components/shop/CheckoutPreview";
 import { HowItWorks } from "@/components/shop/HowItWorks";
 import { ShopTicket } from "@/components/shop/ShopTicket";
-import { HeroFloatsDesktop, HeroFloatsPhone } from "@/components/brand/FloatingObject";
+import { HeroFloatsDesktop, HeroFloatsPhone, HeroFloatsTablet } from "@/components/brand/FloatingObject";
 import { Hero3DLayer } from "@/components/brand/Hero3DLayer";
 import { TopoArt } from "@/components/ui/TopoArt";
 import { Reveal } from "@/components/ui/motion";
@@ -34,6 +34,7 @@ export default function ShopPage() {
               </Link>
             </div>
             <HeroFloatsPhone />
+            <HeroFloatsTablet />
           </div>
           <CheckoutPreview />
           <div className="phone-only">

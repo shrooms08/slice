@@ -1,36 +1,139 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Slice
 
-## Getting Started
+**Buy the gift cards you already buy with any Solana token, and get 5% back as stock in the company behind the card.**
 
-First, run the development server:
+Live: **https://slice-gecko.vercel.app**
+
+Demo video: _link coming soon_
+
+![Slice home on desktop, with the 3D objects](docs/screenshots/home-desktop-3d.jpg)
+
+## What Slice does
+
+1. **Pick a card.** GTA 6 (paid as a $80 US Xbox card), Netflix, Apple, Amazon or Google Play.
+2. **Pay with any token in your Solana wallet.** Slice lists what your wallet can pay with, suggests one, and shows the exact amount before you approve.
+3. **One transaction.** Your token is swapped to USDC through Jupiter and paid to Slice in a single signed transaction. Slice verifies it on-chain.
+4. **Get your card.** Slice buys the gift card from Bitrefill. You reveal the code by signing a free message with the wallet that paid, then **redeem it on the service yourself** (Xbox, Netflix, Apple, Amazon or Google Play).
+5. **Get your slice.** Slice sends 5% of what you paid back to your wallet as a tokenized stock of the company behind the card (Take-Two, Netflix, Apple, Amazon, Alphabet). Track it in **My Slices**; hold it, send it or sell it on Jupiter.
+
+## Try it in two minutes
+
+- **No wallet:** open [/demo](https://slice-gecko.vercel.app/demo). It walks through the whole flow with a sample wallet and live prices. Nothing is sent.
+- **With a Solana wallet** (Phantom, Solflare, Backpack): the site runs in **TEST MODE**. Every card is charged about **$0.02 of any token** you choose, Bitrefill delivers its **test gift card**, and Slice sends a **real stock-token cashback** (5% of the $0.02) to your wallet. You need a little SOL for network fees.
+
+| Home | Checkout | Order with cashback | My Slices |
+| --- | --- | --- | --- |
+| ![Home](docs/screenshots/home-phone.jpg) | ![Checkout](docs/screenshots/checkout-phone.jpg) | ![Order](docs/screenshots/order-phone.jpg) | ![My Slices](docs/screenshots/slices-phone.jpg) |
+
+## How CoinGecko API is used
+
+All calls go from the server to the CoinGecko Pro API (`pro-api.coingecko.com`) with the key in a header; the key never reaches the browser.
+
+| Endpoint | What it powers on screen | Cache |
+| --- | --- | --- |
+| `GET /simple/price` (SOL and the five stock tokens, USD and EUR, 24h change) | SOL values in the wallet list; stock prices; **My Slices** totals in USD and EUR with 24h change; the **cashback amount** (5% of the USD paid, converted to stock tokens at this price); the EUR/USD rate | 60 s |
+| `GET /onchain/simple/networks/solana/token_price/{addresses}` (price, 24h change, pool reserves) | **Wallet token values** and the amount you pay for every SPL and Token-2022 token; the **Suggested** token (the affordable token with the best 24h change); an onchain cross-check of the stock price before cashback is sent. Pools under $1,000 of reserves are ignored | 60 s |
+| `GET /onchain/networks/solana/tokens/multi/{addresses}` | Token **names, symbols, decimals and icons** (`image_url`) in the "Pay with" list | 24 h |
+| `GET /coins/markets` (`image`) | **Token icons**: the stock icons on tickets, the order page, My Slices and the floating objects, plus SOL and the demo's sample tokens | 24 h |
+
+Caching is in memory on each server instance, with concurrent requests for the same data shared. Attribution: "Data provided by CoinGecko" in the footer of every page and under every price list, plus "Onchain token prices by GeckoTerminal" where onchain prices are shown. Token icons are the token issuers' own, as served by CoinGecko.
+
+## How Solana is used
+
+- **Wallet connect:** Solana Wallet Adapter (Wallet Standard wallets such as Phantom, Solflare and Backpack). On a phone without a wallet, Slice offers to open the page inside Phantom or Solflare.
+- **Balance reads:** SOL plus all token accounts for both the **Token** and **Token-2022** programs (`getParsedTokenAccountsByOwner`), including the scaled UI amount that tokenized stocks use for splits.
+- **Payment:** the server builds one transaction: a **Jupiter Swap API** route from your token to USDC (SOL and USDC pay directly), a transfer of the USDC due to the Slice wallet, and a memo with the quote reference. You sign it in your wallet; Slice sends and rebroadcasts it until it lands or expires.
+- **On-chain verification:** before buying the card, Slice reads the confirmed transaction and checks that the right USDC amount reached the Slice wallet, from the right payer, with the right reference.
+- **Cashback transfer:** the Slice wallet sends the stock token (Token-2022 `transferChecked`) to your wallet, creating your token account if needed.
+- **Message signing:** to reveal a gift code, your wallet signs a free message (no transaction); the server checks the ed25519 signature against the paying address.
+
+## Architecture
+
+- **Next.js** (App Router) on **Vercel**: pages, API routes and server-side keys.
+- **Upstash Redis**: orders, idempotency locks and rate limits.
+- **Bitrefill API**: gift cards (test product in TEST MODE).
+- **Jupiter Swap API**: any token to USDC inside the payment transaction.
+- **CoinGecko Pro API**: all prices, token data and icons.
+- **The Slice wallet**: receives USDC payments and sends the stock cashback from a small treasury.
+
+## Setup
+
+**Prerequisites:** Node.js 24 and npm, a Solana mainnet RPC URL, a CoinGecko API key with Pro API access, a Bitrefill account with an API key, an Upstash Redis database, and a Solana wallet for Slice (with a little SOL, USDC and the stock tokens to pay cashback).
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+git clone https://github.com/shrooms08/slice.git
+cd slice
+npm install
+cp .env.example .env        # then fill in the values below
+node scripts/check-env.mjs  # lists any missing variable by name
+npm run dev                 # http://localhost:3000
+npm test                    # unit tests
+npm run build               # production build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| Variable | What it is | Where to get it |
+| --- | --- | --- |
+| `BITREFILL_API_KEY` | Bitrefill personal API key | Your Bitrefill account, API settings |
+| `COINGECKO_API_KEY` | CoinGecko key for the Pro API | coingecko.com/en/api |
+| `NEXT_PUBLIC_SOLANA_RPC_URL` | Solana mainnet RPC URL (also used in the browser) | Any RPC provider |
+| `TEST_MODE` | `true`: fixed $0.02 test price and Bitrefill's test product. Keep it `true` | Set by you |
+| `SLICE_WALLET_SECRET` | The Slice wallet's secret key, base58 | A new wallet you create for Slice |
+| `SLICE_WALLET_ADDRESS` | That wallet's public address | Same wallet |
+| `QUOTE_SIGNING_SECRET` | Random secret, 32+ characters, that signs payment quotes | `openssl rand -base64 32` |
+| `JUPITER_API_KEY` | Optional. Raises Jupiter's rate limit | portal.jup.ag |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis REST URL and token | Vercel Marketplace Upstash integration, or upstash.com |
+| `ORDER_ENCRYPTION_KEY` | 32 bytes, base64: encrypts gift codes at rest | `openssl rand -base64 32` |
+| `ALLOW_REAL_PURCHASES` | Safety switch for real card purchases. Leave unset | Leave unset |
+| `NEXT_PUBLIC_HERO_3D` | `true` (default) shows the 3D hero on capable desktops; `false` keeps the dotted objects | Optional |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+`KV_REST_API_READ_ONLY_TOKEN`, `KV_URL` and `REDIS_URL` are added by the Upstash integration but not read by the app. `node scripts/check-env.mjs` names any missing required variable. At runtime, a missing variable makes the API answer "not configured on the server" and the server log names the variable.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Built during the hackathon
 
-## Learn More
+The project started on **9 December 2026**; the first commit is "Gate checks for Bitrefill and CoinGecko". The [commit history](https://github.com/shrooms08/slice/commits/main) shows the build step by step: catalogue and pricing, payments, delivery, orders and cashback, My Slices and the demo, then the design.
 
-To learn more about Next.js, take a look at the following resources:
+## Known limits
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- **Gift cards are region-locked:** the Netflix, Apple, Amazon and Google Play cards are eurozone cards; GTA 6 is a US Xbox card.
+- **You redeem the code yourself** on the service.
+- **Cashback is funded by Slice** from a small treasury, at a 5% promotional rate, in this hackathon build.
+- **Real card purchases are built and simulated but switched off.** Test mode uses Bitrefill's test product.
+- **Swaps can overpay by about 1%** (slippage and sizing margin; never more than 2%).
+- **The payer funds a small one-time account rent** when a token account has to be created.
+- **Very small slices may not be sellable** on Jupiter.
+- **Stock tokens** track the share price but carry **no shareholder rights**, can be **frozen or paused by their issuers**, and are **not offered to US persons**.
+- **Bitrefill access is a personal API key**, not a reseller agreement.
+- **The 3D hero shows on capable desktops only**; everyone else sees the dotted objects.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Roadmap
 
-## Deploy on Vercel
+- **The Slice card:** pay any merchant directly and get stock back in the company you paid.
+- **Supplier-funded cashback** instead of a Slice treasury.
+- **More regions and brands.**
+- **In-app selling** of slices.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+<!-- product-images:start -->
+## Product images
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Generated from `src/lib/product-images.ts` by `npm run images:readme`; checked by `npm run images:check`.
+Each photo is shown in greyscale in the ticket image slot. Items without a photo show their dotted object.
+
+| Item | Photo | Author | Source | Licence |
+| --- | --- | --- | --- | --- |
+| gta-6 | A game console standing on a desk shelf with its controller in front of it | Der. Bellemer | [source](https://commons.wikimedia.org/wiki/File:Xbox_Series_X_mit_Controller.jpg) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| netflix | A living room television showing the Netflix start screen | Ajay Suresh | [source](https://commons.wikimedia.org/wiki/File:Netflix_Streaming_(40845736773).jpg) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| apple | An iPhone lying on paper, its home screen showing the App Store and other apps | freestocks.org | [source](https://commons.wikimedia.org/wiki/File:IPhone_Home_Screen_(23724266304).jpg) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+
+- Photo by Der. Bellemer, via Wikimedia Commons, CC BY-SA 4.0 (resized, shown in greyscale; this version is also CC BY-SA 4.0)
+- Photo by Ajay Suresh, via Wikimedia Commons, CC BY 2.0 (resized, shown in greyscale)
+- Photo by freestocks.org, via Wikimedia Commons, CC0 1.0 (resized, shown in greyscale)
+<!-- product-images:end -->
+
+## Credits
+
+- Logo design: _[designer name]_.
+- Data provided by [CoinGecko](https://www.coingecko.com).
+- Product photos: see "Product images" above for each author, source and licence.
+- Slice is not affiliated with any brand shown. Token icons are the token issuers' own, provided through CoinGecko.
+
+Nothing here is financial advice.

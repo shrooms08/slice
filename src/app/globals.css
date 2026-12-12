@@ -1702,8 +1702,19 @@ a.ticket:focus-visible {
     display: none;
   }
 }
+/* Phones (under 720px) and tablets (720-1023px): two small objects each; 1024px and up: the full set. */
 @media (min-width: 720px) {
   .hero-floats-phone {
+    display: none;
+  }
+}
+.hero-floats-tablet {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+@media (max-width: 719.98px), (min-width: 1024px) {
+  .hero-floats-tablet {
     display: none;
   }
 }
@@ -1981,5 +1992,32 @@ a.ticket:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .topo-art {
     animation: none;
+  }
+}
+
+/* Demo: the Sell link is shown but cannot be used. */
+.stub-link-disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.stub-link-disabled:hover {
+  color: var(--ink);
+}
+.sample-label-xs {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 10.5px;
+}
+
+/* Phones: the token icon must not squeeze the token name (tighter row, smaller icon). */
+@media (max-width: 479.98px) {
+  .token-row {
+    gap: 10px;
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .token-row .token-row-icon {
+    width: 24px !important;
+    height: 24px !important;
   }
 }

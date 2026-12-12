@@ -25,12 +25,13 @@ export type CatalogueItem = {
   checkoutNote?: string;
   /**
    * The My Slices headline. "product": the holding as a share of one purchase ("X% of a copy of
-   * GTA 6"). "monthly": the holding in months of a subscription, using a typical monthly plan price.
-   * PLACEHOLDER PRICES: correct them here.
+   * GTA 6"). "monthly": the holding in months of a subscription at a monthly plan price (Germany).
+   * priceCheck: "official" when the price was confirmed on the service's own page (date noted),
+   * "example" when it could not be, and the headline then calls it an example plan price.
    */
   slice:
     | { kind: "product"; product: string; price: number; currency: Currency }
-    | { kind: "monthly"; service: string; plan: string; monthlyPrice: number; currency: Currency };
+    | { kind: "monthly"; service: string; plan: string; monthlyPrice: number; currency: Currency; priceCheck: "official" | "example" };
   stock: {
     company: string;
     /** Token symbol, as in the mint's metadata. */
@@ -63,7 +64,8 @@ export const CATALOGUE = [
     cardLabel: "Netflix gift card (Europe)",
     featured: false,
     bitrefill: { productId: "netflix-eu", packages: [25, 50], currency: "EUR" },
-    slice: { kind: "monthly", service: "Netflix", plan: "Standard", monthlyPrice: 13.99, currency: "EUR" },
+    // Not confirmed: netflix.com/de shows only the entry price; the help centre's table follows the visitor's location.
+    slice: { kind: "monthly", service: "Netflix", plan: "Standard", monthlyPrice: 13.99, currency: "EUR", priceCheck: "example" },
     stock: {
       company: "Netflix",
       symbol: "NFLXx",
@@ -77,7 +79,8 @@ export const CATALOGUE = [
     cardLabel: "Apple gift card (Germany)",
     featured: false,
     bitrefill: { productId: "itunes-germany", packages: [10, 20, 50], currency: "EUR" },
-    slice: { kind: "monthly", service: "Apple Music", plan: "Individual", monthlyPrice: 10.99, currency: "EUR" },
+    // apple.com/de/apple-music, 12 Dec 2026: "11,99 €/Monat (Abo für Einzelpersonen)".
+    slice: { kind: "monthly", service: "Apple Music", plan: "Individual", monthlyPrice: 11.99, currency: "EUR", priceCheck: "official" },
     stock: {
       company: "Apple",
       symbol: "AAPLx",
@@ -91,7 +94,8 @@ export const CATALOGUE = [
     cardLabel: "Amazon.de gift card (Germany)",
     featured: false,
     bitrefill: { productId: "amazon_de-germany", packages: [5, 10, 20, 50], currency: "EUR" },
-    slice: { kind: "monthly", service: "Amazon Prime", plan: "Prime", monthlyPrice: 8.99, currency: "EUR" },
+    // amazon.de/amazonprime, 12 Dec 2026: "Danach kostet Prime nur 8,99 € pro Monat".
+    slice: { kind: "monthly", service: "Amazon Prime", plan: "Prime", monthlyPrice: 8.99, currency: "EUR", priceCheck: "official" },
     stock: {
       company: "Amazon",
       symbol: "AMZNx",
@@ -105,7 +109,8 @@ export const CATALOGUE = [
     cardLabel: "Google Play gift card (Germany)",
     featured: false,
     bitrefill: { productId: "google-play-germany", packages: [1, 5, 10, 20], currency: "EUR" },
-    slice: { kind: "monthly", service: "Google Play Pass", plan: "Play Pass", monthlyPrice: 4.99, currency: "EUR" },
+    // Not confirmed: play.google/play-pass gives no price ("one low monthly price").
+    slice: { kind: "monthly", service: "Google Play Pass", plan: "Play Pass", monthlyPrice: 4.99, currency: "EUR", priceCheck: "example" },
     stock: {
       company: "Alphabet",
       symbol: "GOOGLx",

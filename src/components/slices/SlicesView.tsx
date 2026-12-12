@@ -9,6 +9,7 @@ import { headline, totals, type Holding } from "@/lib/slices";
 import { CoinGeckoAttribution } from "@/components/CoinGeckoAttribution";
 import { BrandObject } from "@/components/brand/BrandObject";
 import { objectLabel } from "@/components/shop/ShopTicket";
+import { jupiterSellUrl } from "@/lib/jupiter-link";
 import { StockIcon } from "@/components/ui/TokenIcon";
 import { change24h } from "@/components/checkout/PayWithList";
 import { CountUp, Reveal } from "@/components/ui/motion";
@@ -53,7 +54,7 @@ export function SlicesView({ holdings, orders, orderHref = (id) => `/orders/${id
 }
 
 /** Total value, 24h change, the stub grid and the price credit. */
-export function SlicesSummary({ holdings }: { holdings: Holding[] }) {
+export function SlicesSummary({ holdings, sample = false }: { holdings: Holding[]; sample?: boolean }) {
   const total = totals(holdings);
   return (
     <div className="slices">
@@ -62,7 +63,7 @@ export function SlicesSummary({ holdings }: { holdings: Holding[] }) {
         {holdings.map((h, i) => (
           <li key={h.itemId}>
             <Reveal delay={i * 60} className="h-full">
-              <HoldingStub holding={h} />
+              <HoldingStub holding={h} sample={sample} />
             </Reveal>
           </li>
         ))}
@@ -112,7 +113,7 @@ function SlicesEmpty() {
   );
 }
 
-function HoldingStub({ holding: h }: { holding: Holding }) {
+function HoldingStub({ holding: h, sample }: { holding: Holding; sample: boolean }) {
   const item = findItem(h.itemId);
   const line = item ? headline(item, h.value) : null;
   return (
@@ -130,6 +131,21 @@ function HoldingStub({ holding: h }: { holding: Holding }) {
           {line.text}
           {line.basis && <span className="slice-basis"> ({line.basis})</span>}
         </p>
+      )}
+      {/* Sell on Jupiter: the stock as input, USDC as output. Demo: shown, but disabled. */}
+      {sample ? (
+        <span className="flex items-center gap-2.5">
+          <span className="stub-link stub-link-disabled" aria-disabled="true">
+            Sell
+          </span>
+          <span className="sample-label sample-label-xs">SAMPLE DATA</span>
+        </span>
+      ) : (
+        item && (
+          <a href={jupiterSellUrl(item.stock.solanaMint)} target="_blank" rel="noopener noreferrer" className="stub-link">
+            Sell ↗
+          </a>
+        )
       )}
       <div className="flex items-center gap-3">
         <StockIcon itemId={h.itemId} size={18} />

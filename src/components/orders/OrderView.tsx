@@ -113,6 +113,7 @@ function Cashback({ order, waiting, dropped }: { order: PublicOrder; waiting: bo
             View on Solscan ↗
           </a>
         )}
+        <span className="cashback-text">This stock is in your wallet. Hold it, send it or sell it.</span>
         {listPrice}
       </>
     );

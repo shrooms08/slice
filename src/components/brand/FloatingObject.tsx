@@ -112,6 +112,16 @@ export function HeroFloatsDesktop() {
   );
 }
 
+/** Tablets (720-1023px): the same two small objects, side by side in the empty band above the headline. */
+export function HeroFloatsTablet() {
+  return (
+    <div className="hero-floats-tablet" role="group" aria-label="The cards">
+      <FloatingObject itemId="gta-6" at={{ left: 0, top: -176, width: 92 }} rot={-8} dx={6} dy={5} dur={20} delay={-4} />
+      <FloatingObject itemId="netflix" at={{ left: 130, top: -164, width: 88 }} rot={6} dx={-5} dy={5} dur={24} delay={-9} />
+    </div>
+  );
+}
+
 export function HeroFloatsPhone() {
   return (
     <div className="hero-floats-phone" role="group" aria-label="The cards">

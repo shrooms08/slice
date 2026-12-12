@@ -17,14 +17,17 @@ test("GTA 6 headline: share of a 79.99 USD copy", () => {
 });
 
 test("subscription headline: months of a monthly plan, in the plan's currency", () => {
-  // Netflix placeholder: EUR 13.99/month. EUR 27.98 = 2.0 months.
+  // Netflix: EUR 13.99/month, not confirmed on an official page, so labelled an example price.
   const n = headline(item("netflix"), { usd: 30.15, eur: 27.98 });
   assert.equal(n.text, "Your slices are worth 2.0 months of Netflix");
-  assert.equal(n.basis, "based on a €13.99/month plan");
+  assert.equal(n.basis, "based on an example plan price of €13.99/month");
+  // Amazon Prime: EUR 8.99/month, confirmed on amazon.de.
+  assert.equal(headline(item("amazon"), { usd: 20, eur: 17.98 }).basis, "based on a €8.99/month plan");
   // Under one month shows two decimals; exactly one month is singular.
   assert.equal(headline(item("google-play"), { usd: 1, eur: 0.25 }).text, "Your slices are worth 0.05 months of Google Play Pass");
   assert.equal(headline(item("amazon"), { usd: 9.7, eur: 8.99 }).text, "Your slices are worth 1.0 month of Amazon Prime");
-  assert.equal(headline(item("apple"), { usd: 200, eur: 186 }).text, "Your slices are worth 17 months of Apple Music");
+  // Apple Music: EUR 11.99/month (confirmed). EUR 191.84 = 16 months.
+  assert.equal(headline(item("apple"), { usd: 206, eur: 191.84 }).text, "Your slices are worth 16 months of Apple Music");
 });
 
 test("totals add values and weight the 24h change by value", () => {

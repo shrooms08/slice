@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { ApiError, CatalogueResponse, QuoteResponse, SliceOrderSummary } from "@/lib/api-types";
 import { findItem } from "@/lib/catalogue";
+import { SAMPLE_TOKENS } from "@/lib/sample-tokens";
 import { formatMoney, formatTokenAmount } from "@/lib/format";
 import { cashbackValue } from "@/lib/pricing";
 import { holdingValue, type Holding } from "@/lib/slices";
@@ -16,17 +17,11 @@ import { Dock } from "@/components/ui/Dock";
 import { TopoArt } from "@/components/ui/TopoArt";
 import { CountUp, prefersReducedMotion } from "@/components/ui/motion";
 import { StubField, Ticket, TicketPrice } from "@/components/ui/Ticket";
-import { StockIcon } from "@/components/ui/TokenIcon";
+import { StockIcon, TokenIcon } from "@/components/ui/TokenIcon";
 
 // Fixed sample data. Only prices are live (from /api/catalogue and /api/quote, the same CoinGecko
 // routes the real app uses). Nothing here touches a wallet, Bitrefill, a transaction or the database.
-const SAMPLE_TOKENS = [
-  { mint: "So11111111111111111111111111111111111111112", symbol: "SOL", name: "Solana", balance: 12.481, native: true },
-  { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", name: "USD Coin", balance: 214.5, native: false },
-  { mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", symbol: "JUP", name: "Jupiter", balance: 1820, native: false },
-  { mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", symbol: "BONK", name: "Bonk", balance: 48_200_000, native: false },
-  { mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", symbol: "WIF", name: "dogwifhat", balance: 12.06, native: false },
-] as const;
+// SAMPLE_TOKENS: the fixed sample wallet (src/lib/sample-tokens.ts).
 
 /** Stock tokens the sample customer collected over a few months (UI units). */
 const SAMPLE_HOLDINGS: Record<string, number> = {
@@ -142,6 +137,7 @@ export function DemoFlow() {
         value: { usd: t.balance * price, eur: t.balance * price },
         change24hPct: q.token.change24hPct,
         priceSource: q.token.priceSource,
+        icon: prices.catalogue.tokenIcons?.[t.coingeckoId] ?? null,
         key: `${t.native ? "native" : "spl"}:${t.mint}`,
         cost,
         affordable,
@@ -258,7 +254,7 @@ export function DemoFlow() {
             {step === 3 && <OrderStep cashbackUsd={cashbackUsd} cashbackTtwo={cashbackTtwo} />}
             {step === 4 && (
               <div className="demo-step demo-slices">
-                <SlicesSummary holdings={holdings} />
+                <SlicesSummary holdings={holdings} sample />
               </div>
             )}
           </div>
@@ -298,6 +294,7 @@ function WalletStep({ rows }: { rows: PayRow[] }) {
       <ul className="token-list" aria-label="Sample wallet">
         {rows.map((r) => (
           <li key={r.key} className="token-row token-row-static">
+            <TokenIcon src={r.icon ?? null} symbol={r.symbol} size={28} className="token-row-icon" />
             <span className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="token-name">{r.name}</span>

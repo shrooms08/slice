@@ -48,7 +48,7 @@ export function PayWithList({ rows, suggested, selected, onSelect, disabled, cha
                 className="sr-only"
               />
               <span className="radio" aria-hidden />
-              <TokenIcon src={r.icon ?? null} symbol={r.symbol} size={30} />
+              <TokenIcon src={r.icon ?? null} symbol={r.symbol} size={28} className="token-row-icon" />
               <span className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="token-name">{r.name}</span>

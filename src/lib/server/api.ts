@@ -14,7 +14,11 @@ export function jsonError(status: number, code: string, message: string): Respon
 
 /** Maps an unexpected failure to a clear JSON error without leaking internals. */
 export function upstreamError(e: unknown, what: string): Response {
-  if (e instanceof MissingEnvError) return jsonError(500, "server_misconfigured", "Pricing is not configured on the server.");
+  if (e instanceof MissingEnvError) {
+    // The server log names the missing variable; the response stays generic.
+    console.error(`[${what}] ${e.message}`);
+    return jsonError(500, "server_misconfigured", "Pricing is not configured on the server.");
+  }
   if (e instanceof CoinGeckoError) {
     console.error(`[${what}] ${e.message}`);
     const code = e.status === 429 ? "pricing_rate_limited" : "pricing_unavailable";

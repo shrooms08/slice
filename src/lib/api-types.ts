@@ -16,6 +16,8 @@ export type CatalogueResponse = {
   })[];
   pricedAt: string;
   priceSource: "CoinGecko";
+  /** CoinGecko coin images by coin id (SOL, the stocks and the demo's sample tokens). */
+  tokenIcons?: Record<string, string>;
 };
 
 export type WalletToken = {

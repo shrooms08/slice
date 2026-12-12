@@ -19,6 +19,7 @@ export async function GET() {
       })),
       pricedAt: new Date(coins.fetchedAt).toISOString(),
       priceSource: "CoinGecko",
+      tokenIcons: images,
     };
     return json(body);
   } catch (e) {
