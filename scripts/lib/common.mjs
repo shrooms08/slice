@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Connection, Keypair } from "@solana/web3.js";
 import { base58Decode } from "../../src/lib/orders/reveal.ts";
+import { serverRpcUrl } from "../../src/lib/rpc-url.ts";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -35,9 +36,16 @@ export function fail(message) {
   process.exit(1);
 }
 
+/** The server RPC: SOLANA_RPC_URL, else NEXT_PUBLIC_SOLANA_RPC_URL, else public mainnet. */
 export function connection() {
-  const url = process.env.NEXT_PUBLIC_SOLANA_RPC_URL?.trim() || "https://api.mainnet-beta.solana.com";
-  return new Connection(url, "confirmed");
+  return new Connection(serverRpcUrl(process.env), "confirmed");
+}
+
+/** Stops unless an RPC URL is set for scripts that send transactions. Prints names only. */
+export function requireRpcUrl() {
+  if (!process.env.SOLANA_RPC_URL?.trim() && !process.env.NEXT_PUBLIC_SOLANA_RPC_URL?.trim()) {
+    fail("Missing in .env: SOLANA_RPC_URL (or NEXT_PUBLIC_SOLANA_RPC_URL). Nothing was done.");
+  }
 }
 
 /** The Slice wallet keypair, checked against SLICE_WALLET_ADDRESS. */

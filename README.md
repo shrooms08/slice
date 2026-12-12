@@ -82,7 +82,7 @@ Caching is in memory on each server instance, with concurrent requests for the s
 
 ## Setup
 
-**Prerequisites:** Node.js 24 and npm, a Solana mainnet RPC URL, a CoinGecko API key with Pro API access, a Bitrefill account with an API key, an Upstash Redis database, and a Solana wallet for Slice (with a little SOL, USDC and the stock tokens to pay cashback).
+**Prerequisites:** Node.js 24 and npm, Solana mainnet RPC access (a key restricted to your site's domain for the browser, and a private key for the server), a CoinGecko API key with Pro API access, a Bitrefill account with an API key, an Upstash Redis database, and a Solana wallet for Slice (with a little SOL, USDC and the stock tokens to pay cashback).
 
 ```bash
 git clone https://github.com/shrooms08/slice.git
@@ -99,7 +99,8 @@ npm run build               # production build
 | --- | --- | --- |
 | `BITREFILL_API_KEY` | Bitrefill personal API key | Your Bitrefill account, API settings |
 | `COINGECKO_API_KEY` | CoinGecko key for the Pro API | coingecko.com/en/api |
-| `NEXT_PUBLIC_SOLANA_RPC_URL` | Solana mainnet RPC URL (also used in the browser) | Any RPC provider |
+| `NEXT_PUBLIC_SOLANA_RPC_URL` | Solana mainnet RPC URL for the browser (wallet connection). It is built into the public page, so use a key restricted to the site's domain | Any RPC provider (domain-restricted key) |
+| `SOLANA_RPC_URL` | Optional. Solana mainnet RPC URL for the server (API routes and scripts) only; never sent to the browser. Use a private, unrestricted key. Until it is set, the server uses `NEXT_PUBLIC_SOLANA_RPC_URL` | Any RPC provider (private key) |
 | `TEST_MODE` | `true`: fixed $0.02 test price and Bitrefill's test product. Keep it `true` | Set by you |
 | `SLICE_WALLET_SECRET` | The Slice wallet's secret key, base58 | A new wallet you create for Slice |
 | `SLICE_WALLET_ADDRESS` | That wallet's public address | Same wallet |

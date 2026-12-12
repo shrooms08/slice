@@ -19,7 +19,9 @@ const REQUIRED = [
   "KV_REST_API_URL",
   "KV_REST_API_TOKEN",
 ];
-const OPTIONAL = ["JUPITER_API_KEY", "ALLOW_REAL_PURCHASES", "KV_REST_API_READ_ONLY_TOKEN", "KV_URL", "REDIS_URL"];
+// SOLANA_RPC_URL: the server's own, private RPC URL. Optional for now: until it is set, the server
+// and scripts fall back to NEXT_PUBLIC_SOLANA_RPC_URL (the browser's domain-restricted key).
+const OPTIONAL = ["SOLANA_RPC_URL", "JUPITER_API_KEY", "ALLOW_REAL_PURCHASES", "KV_REST_API_READ_ONLY_TOKEN", "KV_URL", "REDIS_URL"];
 
 let text = "";
 try {
@@ -41,4 +43,7 @@ console.log(`Required: ${REQUIRED.length - missing.length}/${REQUIRED.length} pr
 if (missing.length) console.log(`MISSING: ${missing.join(", ")}`);
 const optionalMissing = OPTIONAL.filter((n) => !present.has(n));
 if (optionalMissing.length) console.log(`Optional, not set: ${optionalMissing.join(", ")}`);
+if (!present.has("SOLANA_RPC_URL")) {
+  console.log("Note: SOLANA_RPC_URL is not set, so the server uses NEXT_PUBLIC_SOLANA_RPC_URL. Set it to a private, unrestricted RPC key.");
+}
 process.exit(missing.length ? 1 : 0);

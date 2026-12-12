@@ -1,7 +1,7 @@
 // Reads a wallet's SOL and SPL token balances over RPC. Read-only: no transactions.
 import "server-only";
 import { Connection, LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
-import { SOLANA_RPC_URL } from "@/lib/solana/config";
+import { SERVER_RPC_URL } from "@/lib/server/rpc";
 
 export const TOKEN_PROGRAM_ID = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 export const TOKEN_2022_PROGRAM_ID = new PublicKey("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
@@ -61,7 +61,7 @@ export type WalletBalances = { sol: number; lamports: number; tokens: TokenBalan
 
 let connection: Connection | null = null;
 export function rpc(): Connection {
-  return (connection ??= new Connection(SOLANA_RPC_URL, "confirmed"));
+  return (connection ??= new Connection(SERVER_RPC_URL, "confirmed"));
 }
 
 type ParsedTokenAccount = {

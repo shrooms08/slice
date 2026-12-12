@@ -11,7 +11,7 @@ import { PublicKey } from "@solana/web3.js";
 import { CATALOGUE } from "../src/lib/catalogue.ts";
 import { tokenBalanceRaw, ata, readMint } from "../src/lib/orders/onchain.ts";
 import { checkPlan, DEFAULT_FUND_USD, PAY_WITH, parsePay, parseUsd } from "../src/lib/treasury-plan.ts";
-import { connection, fail, loadEnv, requireEnv, sliceKeypair, solscanTx } from "./lib/common.mjs";
+import { connection, fail, loadEnv, requireEnv, requireRpcUrl, sliceKeypair, solscanTx } from "./lib/common.mjs";
 import { buyStock, estimateBuy, payBalance, payToken, payUi, reserveLamports, sol, usd } from "./lib/treasury.mjs";
 
 const argv = process.argv.slice(2);
@@ -26,7 +26,8 @@ const simulate = argv.includes("--simulate");
 const go = argv.includes("--yes") && !simulate;
 
 loadEnv();
-requireEnv(go ? ["SLICE_WALLET_SECRET", "SLICE_WALLET_ADDRESS", "COINGECKO_API_KEY", "NEXT_PUBLIC_SOLANA_RPC_URL"] : ["SLICE_WALLET_ADDRESS", "COINGECKO_API_KEY"]);
+requireEnv(go ? ["SLICE_WALLET_SECRET", "SLICE_WALLET_ADDRESS", "COINGECKO_API_KEY"] : ["SLICE_WALLET_ADDRESS", "COINGECKO_API_KEY"]);
+if (go) requireRpcUrl(); // sending needs a set RPC URL; plans and simulations may use public mainnet
 const conn = connection();
 const signer = go ? sliceKeypair() : null;
 const wallet = signer ? signer.publicKey : new PublicKey(process.env.SLICE_WALLET_ADDRESS.trim());

@@ -8,19 +8,19 @@ import { bitrefillClient } from "../src/lib/orders/bitrefill.ts";
 import { sendCashback } from "../src/lib/orders/cashback.ts";
 import { processOrder } from "../src/lib/orders/process.ts";
 import { OrderStore } from "../src/lib/orders/store.ts";
-import { connection, loadEnv, requireEnv, sliceKeypair, solscanTx } from "./lib/common.mjs";
+import { connection, loadEnv, requireEnv, requireRpcUrl, sliceKeypair, solscanTx } from "./lib/common.mjs";
 
 loadEnv();
 requireEnv([
   "SLICE_WALLET_SECRET",
   "SLICE_WALLET_ADDRESS",
-  "NEXT_PUBLIC_SOLANA_RPC_URL",
   "KV_REST_API_URL",
   "KV_REST_API_TOKEN",
   "COINGECKO_API_KEY",
   "BITREFILL_API_KEY",
   "ORDER_ENCRYPTION_KEY",
 ]);
+requireRpcUrl();
 const store = new OrderStore(new Redis({ url: process.env.KV_REST_API_URL.trim(), token: process.env.KV_REST_API_TOKEN.trim() }));
 const conn = connection();
 const slice = sliceKeypair();
