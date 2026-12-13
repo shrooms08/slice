@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
-import { CATALOGUE, CATEGORIES, type Category } from "@/lib/catalogue";
+import { CATALOGUE, CATEGORIES, fullRate, type Category } from "@/lib/catalogue";
 import { ShopTicket, tileBrand } from "./ShopTicket";
 
 type Filter = Category | "All";
@@ -17,21 +17,30 @@ function haystack(item: (typeof CATALOGUE)[number]): string {
 export function ShopBrowser() {
   const [filter, setFilter] = useState<Filter>("All");
   const [query, setQuery] = useState("");
+  const [byRate, setByRate] = useState(false);
   const searchId = useId();
   const chips = useMemo<Filter[]>(() => ["All", ...CATEGORIES.filter((c) => CATALOGUE.some((i) => i.category === c))], []);
   const q = query.trim().toLowerCase();
-  const items = CATALOGUE.filter((i) => (filter === "All" || i.category === filter) && (!q || haystack(i).includes(q)));
+  const matching = CATALOGUE.filter((i) => (filter === "All" || i.category === filter) && (!q || haystack(i).includes(q)));
+  // Highest rate first; catalogue order within a rate (Array.prototype.sort is stable).
+  const items = byRate ? [...matching].sort((a, b) => fullRate(b.id) - fullRate(a.id)) : matching;
 
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-4 min-[900px]:flex-row min-[900px]:items-center min-[900px]:justify-between">
-        <div className="chip-row" role="radiogroup" aria-label="Category">
-          {chips.map((c) => (
-            <label key={c} className="chip chip-sm" data-selected={c === filter}>
-              <input type="radio" name="shop-category" value={c} checked={c === filter} onChange={() => setFilter(c)} className="sr-only" />
-              {c}
-            </label>
-          ))}
+        <div className="chip-row">
+          <button type="button" className="chip chip-sm" aria-pressed={byRate} data-selected={byRate} onClick={() => setByRate((v) => !v)}>
+            Highest rate
+          </button>
+          <span className="chip-divider" aria-hidden />
+          <div className="contents" role="radiogroup" aria-label="Category">
+            {chips.map((c) => (
+              <label key={c} className="chip chip-sm" data-selected={c === filter}>
+                <input type="radio" name="shop-category" value={c} checked={c === filter} onChange={() => setFilter(c)} className="sr-only" />
+                {c}
+              </label>
+            ))}
+          </div>
         </div>
         <div className="search">
           <label htmlFor={searchId} className="sr-only">
@@ -56,6 +65,7 @@ export function ShopBrowser() {
         {items.length === 1 ? "1 card" : `${items.length} cards`}
         {filter !== "All" ? ` in ${filter}` : ""}
         {q ? ` matching “${query.trim()}”` : ""}
+        {byRate ? ", highest rate first" : ""}
       </p>
       {items.length > 0 ? (
         <div className="grid gap-5 min-[720px]:grid-cols-2 min-[1024px]:grid-cols-3">

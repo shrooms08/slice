@@ -259,6 +259,12 @@ export class MemoryRedis implements RedisLike {
       }
     } else if (tag === "--slice:release") {
       if (this.raw(keys[0]) === a[0]) result = (await this.del(keys[0])) as number;
+    } else if (tag === "--slice:cas") {
+      if ((this.raw(keys[1]) ?? "0") === a[0]) {
+        this.put(keys[0], a[1]);
+        this.put(keys[1], a[2]);
+        result = 1;
+      }
     } else if (tag === "--slice:ratelimit") {
       const v = this.live(keys[0]);
       const n = (v ? Number(v.value) : 0) + 1;

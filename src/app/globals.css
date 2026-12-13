@@ -481,6 +481,18 @@ main > .panel-first {
 .chip-row::-webkit-scrollbar {
   display: none;
 }
+.chip-divider {
+  flex: none;
+  align-self: center;
+  width: 1px;
+  height: 24px;
+  margin: 0 4px;
+  background: rgba(236, 235, 231, 0.2);
+}
+button.chip:focus-visible {
+  outline: 2px solid var(--off-white);
+  outline-offset: 2px;
+}
 .search {
   position: relative;
   display: flex;
@@ -1556,6 +1568,38 @@ html[data-hidden] *::after {
   border-radius: 28px;
   border: 1px solid rgba(236, 235, 231, 0.06);
   background: rgba(236, 235, 231, 0.025);
+}
+/* Launch boost pool meter: a line of text and a thin bar (same look as the pay progress). */
+.pool-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 280px;
+}
+.pool-meter-text {
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--grey-300);
+}
+.pool-meter-track {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(236, 235, 231, 0.16);
+  overflow: hidden;
+}
+.pool-meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--off-white);
+  transform-origin: left;
+  transition: transform var(--dur-fill) var(--ease-out-cubic);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pool-meter-fill {
+    transition: none;
+  }
 }
 .stable-text {
   display: inline-grid;

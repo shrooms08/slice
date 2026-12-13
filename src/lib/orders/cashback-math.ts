@@ -1,10 +1,8 @@
 // Cashback amounts and pre-send checks. Pure and portable, unit tested.
-import { CASHBACK_RATE } from "../catalogue.ts";
-
-export { CASHBACK_RATE };
+import { LEGACY_CASHBACK_RATE } from "../catalogue.ts";
 
 /**
- * Cashback in raw units of the stock token: CASHBACK_RATE of the USD charged, converted at the
+ * Cashback in raw units of the stock token: the order's rate times the USD charged, converted at the
  * stock's USD price per UI unit, then UI to raw with the mint's multiplier
  * (raw = UI / multiplier * 10^decimals). Rounded down, but never below one raw unit.
  */
@@ -13,13 +11,15 @@ export function cashbackRaw(opts: {
   stockUsdPerUi: number;
   uiMultiplier: number;
   decimals: number;
+  /** The order's total rate (base plus any boost), as a fraction. Default: the legacy flat 5%. */
   rate?: number;
 }): { usdValue: number; amountUi: number; amountRaw: bigint } {
-  const rate = opts.rate ?? CASHBACK_RATE;
+  const rate = opts.rate ?? LEGACY_CASHBACK_RATE;
+  if (!(rate >= 0 && rate < 1)) throw new RangeError("Cashback rate must be between 0 and 1.");
   if (!(opts.stockUsdPerUi > 0)) throw new RangeError("Stock price must be positive.");
   const usdValue = opts.usdCharged * rate;
   const exactUi = usdValue / opts.stockUsdPerUi;
-  // Round down (raw = UI / multiplier * 10^decimals), so Slice never sends more than 5%.
+  // Round down (raw = UI / multiplier * 10^decimals), so Slice never sends more than the rate.
   const exactRaw = (exactUi / opts.uiMultiplier) * 10 ** opts.decimals;
   let amountRaw = BigInt(Math.floor(exactRaw + 1e-9));
   if (amountRaw < 1n) amountRaw = 1n;

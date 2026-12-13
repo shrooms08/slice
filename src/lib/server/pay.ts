@@ -10,7 +10,10 @@ import {
 } from "@solana/web3.js";
 import { base58Encode } from "@/lib/base58";
 import type { PrepareResponse, VerifyReason, VerifyResponse } from "@/lib/api-types";
-import type { CatalogueItem } from "@/lib/catalogue";
+import { ratesFor, type CatalogueItem } from "@/lib/catalogue";
+import type { QuoteCashback } from "@/lib/orders/rate";
+import { boostLedger } from "@/lib/server/boost";
+import { quoteCashback as quoteBoost } from "@/lib/orders/boost";
 import { QUOTE_TTL_MS, TEST_PRICE_USD, USDC_DECIMALS, USDC_MINT } from "@/lib/payment";
 import { rawToUi, uiToRaw, usdToUsdcRaw } from "@/lib/units";
 import { shortenAddress } from "@/lib/format";
@@ -143,6 +146,20 @@ async function sizeSwap(
   throw new PaymentError("price_moved", "The price is moving too fast to quote. Try again.");
 }
 
+/**
+ * The cashback a quote promises: the item's base rate, plus its boost if the boost ledger can hold
+ * the whole boost for this wallet (pool budget and monthly cap). If the ledger cannot be reached,
+ * the quote promises the base rate only; the payment itself is never blocked by it.
+ */
+async function quoteCashback(itemId: string, refId: string, payer: string, usdDue: number, exp: number): Promise<QuoteCashback> {
+  try {
+    return await quoteBoost(boostLedger(), { itemId, refId, payer, usdDue, exp });
+  } catch (e) {
+    console.error(`[pay/prepare] boost ledger unavailable, base rate only: ${e instanceof Error ? e.message : e}`);
+    return { base: ratesFor(itemId).baseRate, boost: 0, boostUsd: 0 };
+  }
+}
+
 export type PrepareInput = { item: CatalogueItem; packageValue: number; mint: string; payer: PublicKey };
 
 export async function preparePayment({ item, packageValue, mint, payer }: PrepareInput): Promise<PrepareResponse> {
@@ -252,6 +269,10 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
   );
 
   const now = Date.now();
+  const exp = now + QUOTE_TTL_MS;
+  // Cashback rate, locked into this quote: the base rate, plus the boost when the pool covers all
+  // of it and this wallet is under its monthly cap. The boost is held under the quote id now.
+  const cb = await quoteCashback(item.id, refId, payer.toBase58(), usdDue, exp);
   const ref: QuoteReference = {
     v: 1,
     id: refId,
@@ -266,7 +287,8 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
     blockhash: built.blockhash,
     lastValidBlockHeight: built.lastValidBlockHeight,
     iat: now,
-    exp: now + QUOTE_TTL_MS,
+    exp,
+    cb,
   };
 
   return {
@@ -285,6 +307,7 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
     },
     usdcDue: { amount: Number(usdcDueRaw) / 1e6, amountRaw: usdcDueRaw.toString() },
     listPrice: { value: packageValue, currency },
+    cashback: { base: cb.base, boost: cb.boost, total: Math.round((cb.base + cb.boost) * 10000) / 10000, ...(cb.noBoost ? { noBoost: cb.noBoost } : {}) },
     testMode,
     route,
     createsSliceUsdcAccount,

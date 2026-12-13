@@ -2,6 +2,7 @@
 import "server-only";
 import { PublicKey } from "@solana/web3.js";
 import { CATALOGUE } from "@/lib/catalogue";
+import { orderRate } from "@/lib/orders/rate";
 import type { SliceOrderSummary, SlicesResponse } from "@/lib/api-types";
 import { holdingValue, type Holding } from "@/lib/slices";
 import { getCoinPrices } from "@/lib/server/coingecko";
@@ -48,6 +49,7 @@ export async function getSlices(owner: PublicKey): Promise<SlicesResponse> {
       amountUi: o.cashback.amountUi ?? null,
       usdValue: o.cashback.usdValue ?? null,
       symbol: CATALOGUE.find((i) => i.id === o.item.id)?.stock.symbol ?? "",
+      rate: orderRate(o),
     },
   }));
 

@@ -8,8 +8,13 @@ export type FiatPrice = { usd: number; eur: number };
 export type ApiError = { error: { code: string; message: string } };
 
 export type CatalogueResponse = {
-  cashbackRate: number;
+  /** The highest full rate in the catalogue ("Up to 5% back"). */
+  maxCashbackRate: number;
   items: (CatalogueItem & {
+    /** Base and launch boost rates; `cashbackRate` is their sum. */
+    baseRate: number;
+    boostRate: number;
+    cashbackRate: number;
     stockPrice: (FiatPrice & { change24hPct: number | null }) | null;
     /** The stock token's icon from CoinGecko (coin `image`), or null: show a letter badge. */
     stockIcon: string | null;
@@ -84,7 +89,11 @@ export type QuoteResponse = {
   /** Amount of the token the card costs, in UI units, rounded up to the token's decimals. */
   amount: number;
   cashback: {
+    /** The item's full rate (base plus launch boost): what a boosted order earns. */
     rate: number;
+    baseRate: number;
+    boostRate: number;
+    /** Cashback on the card value at the full rate. */
     value: number;
     currency: Currency;
     company: string;
@@ -117,6 +126,8 @@ export type PrepareResponse = {
   };
   usdcDue: { amount: number; amountRaw: string };
   listPrice: { value: number; currency: Currency };
+  /** The cashback rate this payment earns, locked in the reference (fractions). */
+  cashback: { base: number; boost: number; total: number; noBoost?: "pool" | "cap" };
   testMode: boolean;
   route:
     | { kind: "transfer" }
@@ -163,7 +174,8 @@ export type SliceOrderSummary = {
   testMode: boolean;
   itemName: string;
   package: { value: number; currency: Currency };
-  cashback: { amountUi: number | null; usdValue: number | null; symbol: string };
+  /** rate: the total rate the order earned (5% for orders made before per-brand rates). */
+  cashback: { amountUi: number | null; usdValue: number | null; symbol: string; rate: number };
 };
 
 export type SlicesResponse = {
@@ -173,4 +185,16 @@ export type SlicesResponse = {
   orders: SliceOrderSummary[];
   pricedAt: string;
   priceSource: "CoinGecko";
+};
+
+/** GET /api/pool: the launch boost pool, in US dollars, and an optional rate preview. */
+export type PoolResponse = {
+  budgetUsd: number;
+  reservedUsd: number;
+  paidUsd: number;
+  leftUsd: number;
+  /** Whole percent of the budget left (0-100): the site shows only this. */
+  percentLeft: number;
+  /** With ?item=&package=[&wallet=]: the rate this order would get right now (not held). */
+  preview?: { baseRate: number; boostRate: number; boosted: boolean; rate: number; noBoost?: "pool" | "cap" };
 };

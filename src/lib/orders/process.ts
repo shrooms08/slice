@@ -56,6 +56,17 @@ export type ProcessDeps = {
   cardGiveUpMs?: number;
   sleep?: (ms: number) => Promise<void>;
   log?: (line: string) => void;
+  /**
+   * Launch boost bookkeeping (optional: without it, nothing is tracked). The order's boost is
+   * confirmed as reserved while it is open, paid once cashback is sent, released on refund. Each
+   * call is idempotent; a failure is logged and never stops the order.
+   */
+  boost?: BoostHooks;
+};
+
+export type BoostHooks = {
+  confirm(order: Order): Promise<void>;
+  settle(order: Order, outcome: "paid" | "released"): Promise<void>;
 };
 
 /** Order ids start with a letter so they can never be read back as a JSON number. */
@@ -102,6 +113,15 @@ export async function processOrder(orderId: string, deps: ProcessDeps, opts: { r
       return store.claimSend(orderId, purpose, signature, SEND_CLAIM_SECONDS);
     };
     let retryCashback = opts.retryCashback ?? false;
+    const boost = async (step: () => Promise<void> | undefined) => {
+      try {
+        await step();
+      } catch (e) {
+        log(`order ${orderId}: boost ledger not updated (${e instanceof Error ? e.message : e}); will retry on the next run`);
+      }
+    };
+    // An open order owes its boost: make sure it is reserved (covers a crash right after creation).
+    if (order.status !== "cashback_sent" && order.status !== "refund_due") await boost(() => deps.boost?.confirm(order!));
 
     for (let step = 0; step < 10; step++) {
       const current: Order = order!;
@@ -127,7 +147,9 @@ export async function processOrder(orderId: string, deps: ProcessDeps, opts: { r
           break;
 
         default:
-          return order; // cashback_sent and refund_due are final
+          // cashback_sent and refund_due are final: the boost is paid, or released back to the pool.
+          await boost(() => deps.boost?.settle(current, current.status === "cashback_sent" ? "paid" : "released"));
+          return order;
       }
     }
     return order;

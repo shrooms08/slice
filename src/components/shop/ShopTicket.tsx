@@ -1,6 +1,6 @@
 "use client";
 
-import { CASHBACK_RATE, type CatalogueItem } from "@/lib/catalogue";
+import { fullRate, ratePercent, type CatalogueItem } from "@/lib/catalogue";
 import { formatMoney } from "@/lib/format";
 import { cashbackValue } from "@/lib/pricing";
 import { CountUp } from "@/components/ui/motion";
@@ -18,7 +18,7 @@ export function objectLabel(item: CatalogueItem): string {
   return `${tileBrand(item)} gift card`;
 }
 
-/** A shop ticket. Featured items show the exact price and cashback; others "From" and "5% back". */
+/** A shop ticket. Featured items show the exact price and cashback; others "From" and their rate ("3% back"). */
 export function ShopTicket({ item, tag, fill = false }: { item: CatalogueItem; tag?: string; fill?: boolean }) {
   const { packages, currency } = item.bitrefill;
   const featured = item.displayPrice != null;
@@ -39,13 +39,13 @@ export function ShopTicket({ item, tag, fill = false }: { item: CatalogueItem; t
         featured ? (
           <>
             <StubField label="Slice" icon={<StockIcon itemId={item.id} />}>
-              <span className="accent">{formatMoney(cashbackValue(packages[0]), currency, { cents: true })}</span> of {item.stock.company} stock
+              <span className="accent">{formatMoney(cashbackValue(packages[0], fullRate(item.id)), currency, { cents: true })}</span> of {item.stock.company} stock
             </StubField>
             <StubField label="Stock">{item.stock.symbol}</StubField>
           </>
         ) : (
           <StubField label="Slice" icon={<StockIcon itemId={item.id} />}>
-            <span className="accent">{Math.round(CASHBACK_RATE * 100)}% back</span> in {item.stock.company} stock
+            <span className="accent">{ratePercent(fullRate(item.id))} back</span> in {item.stock.company} stock
           </StubField>
         )
       }

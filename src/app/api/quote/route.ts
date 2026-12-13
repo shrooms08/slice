@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import type { QuoteResponse } from "@/lib/api-types";
-import { CASHBACK_RATE, findItem, isItemPackage } from "@/lib/catalogue";
+import { findItem, fullRate, isItemPackage, ratesFor } from "@/lib/catalogue";
 import { cashbackValue, priceIn, tokenAmountFor } from "@/lib/pricing";
 import {
   eurPerUsd,
@@ -99,8 +99,9 @@ export async function GET(request: NextRequest) {
       token: { mint, symbol, decimals: mintInfo.decimals, uiMultiplier: mintInfo.uiMultiplier, price, priceSource, change24hPct },
       amount: tokenAmountFor(packageValue, price, mintInfo.decimals),
       cashback: {
-        rate: CASHBACK_RATE,
-        value: cashbackValue(packageValue),
+        rate: fullRate(item.id),
+        ...ratesFor(item.id),
+        value: cashbackValue(packageValue, fullRate(item.id)),
         currency,
         company: item.stock.company,
         stockMint: item.stock.solanaMint,

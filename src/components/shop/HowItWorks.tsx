@@ -1,9 +1,10 @@
+import { maxFullRate, ratePercent } from "@/lib/catalogue";
 import { Reveal } from "@/components/ui/motion";
 
 const STEPS = [
   { tag: "CARD", title: "Pick a card.", body: "Games, streaming, apps and shopping. Things you already pay for." },
   { tag: "TOKEN", title: "Pay with any token.", body: "Use whatever is in your wallet. You see the exact amount before you approve." },
-  { tag: "STOCK", title: "Get your slice.", body: "5% of the price comes back as stock in the company behind the card." },
+  { tag: "STOCK", title: "Get your slice.", body: `Up to ${ratePercent(maxFullRate())} of the price comes back as stock in the company behind the card.` },
 ];
 
 /** Faint line art behind the headline: a wheel cut into wedges, with concentric arcs. */

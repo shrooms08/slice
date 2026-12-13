@@ -4,6 +4,7 @@
 import "server-only";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { quoteSigningSecret } from "@/lib/server/env";
+import { type QuoteCashback, validQuoteCashback } from "@/lib/orders/rate";
 
 export type QuoteReference = {
   v: 1;
@@ -26,6 +27,12 @@ export type QuoteReference = {
   /** Issued at and expiry, Unix milliseconds. */
   iat: number;
   exp: number;
+  /**
+   * Cashback promised with this quote: base and boost rate (boost 0 when none applies, with the
+   * reason) and the boost in dollars, held in the boost pool under this reference's id. Missing on
+   * references issued before per-brand rates: those orders earn the flat 5%.
+   */
+  cb?: QuoteCashback;
 };
 
 const b64url = (buf: Buffer) => buf.toString("base64url");
@@ -60,6 +67,7 @@ export function readReference(token: string): QuoteReference | null {
     if (ref?.v !== 1 || typeof ref.id !== "string" || typeof ref.payer !== "string") return null;
     if (!Number.isFinite(ref.exp) || !Number.isFinite(ref.iat) || !/^\d+$/.test(ref.usdcDueRaw)) return null;
     if (typeof ref.env !== "string" || typeof ref.blockhash !== "string" || typeof ref.testMode !== "boolean") return null;
+    if (ref.cb !== undefined && !validQuoteCashback(ref.cb)) return null;
     return ref;
   } catch {
     return null;

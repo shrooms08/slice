@@ -1,4 +1,5 @@
 // Order records. Portable: imported by the Next app and by the Node scripts in /scripts.
+import type { AppliedRate } from "./rate.ts";
 
 export type OrderStatus =
   | "paid"
@@ -59,9 +60,14 @@ export type Order = {
     decimals?: number;
     uiMultiplier?: number;
     stockPriceUsd?: number;
-    /** 5% of the USD charged. */
+    /**
+     * The rate this order earns (base, boost, total), locked in its signed quote. Missing on orders
+     * made before per-brand rates: those earn and show the flat 5% they were promised.
+     */
+    rate?: AppliedRate;
+    /** The rate times the USD charged. */
     usdValue?: number;
-    /** 5% of the card's list price in USD: shown in test mode. */
+    /** The rate times the card's list price in USD: shown in test mode. */
     listPriceUsdValue?: number;
     amountRaw?: string;
     amountUi?: number;

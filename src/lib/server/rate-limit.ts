@@ -10,6 +10,8 @@ export const LIMITS = {
   "pay-prepare": { limit: 20, windowSeconds: 60 },
   /** Checkout polls fulfil every 3 seconds while a payment finalizes (about 20 a minute). */
   "order-fulfil": { limit: 60, windowSeconds: 60 },
+  /** Home and Checkout read the boost pool (Checkout again when the amount or wallet changes). */
+  pool: { limit: 60, windowSeconds: 60 },
 } as const;
 
 let redis: Redis | null = null;

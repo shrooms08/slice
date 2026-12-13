@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CATALOGUE, FEATURED_IDS } from "@/lib/catalogue";
+import { CATALOGUE, FEATURED_IDS, maxFullRate, ratePercent } from "@/lib/catalogue";
 import { CheckoutPreview } from "@/components/shop/CheckoutPreview";
 import { HowItWorks } from "@/components/shop/HowItWorks";
 import { ShopBrowser } from "@/components/shop/ShopBrowser";
@@ -8,6 +8,7 @@ import { HeroFloatsDesktop, HeroFloatsPhone, HeroFloatsTablet } from "@/componen
 import { Hero3DLayer } from "@/components/brand/Hero3DLayer";
 import { TopoArt } from "@/components/ui/TopoArt";
 import { PauseOffscreen } from "@/components/ui/PauseOffscreen";
+import { LivePoolMeter } from "@/components/ui/PoolMeter";
 import { Reveal } from "@/components/ui/motion";
 
 // Shop (home): hero, how it works, the cards. Phone first.
@@ -28,7 +29,8 @@ export default function ShopPage() {
               <br />
               <span className="muted-dark">A slice out.</span>
             </h1>
-            <p className="t-body-lg body-dark max-w-[30ch]">Gift cards for things you already buy. 5% back in stock.</p>
+            <p className="t-body-lg body-dark max-w-[30ch]">Gift cards for things you already buy. Up to {ratePercent(maxFullRate())} back in stock.</p>
+            <LivePoolMeter />
             <div className="desktop-only flex items-center gap-6">
               <a href="#shop" className="btn btn-primary">
                 Shop

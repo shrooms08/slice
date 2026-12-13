@@ -1,4 +1,5 @@
-// Cashback: 5% of the USD charged, paid in the item's stock token from the Slice wallet.
+// Cashback: the order's locked rate times the USD charged, paid in the item's stock token from the
+// Slice wallet.
 // Portable: used by the server after a card is delivered and by scripts/cashback-retry.mjs.
 import { type Connection, type Keypair, PublicKey } from "@solana/web3.js";
 import { findItem } from "../catalogue.ts";
@@ -17,6 +18,7 @@ import {
   walletRequirement,
 } from "./onchain.ts";
 import type { Order } from "./types.ts";
+import { orderRate } from "./rate.ts";
 
 export type CashbackDeps = {
   connection: Connection;
@@ -73,11 +75,14 @@ export async function sendCashback(order: Order, deps: CashbackDeps): Promise<Ca
       log(`cashback price check failed: CoinGecko $${price} vs onchain $${reference}`);
       return pending("The stock price could not be confirmed. Cashback will be sent once it is.");
     }
+    // The rate locked in the order's quote (5% for orders made before per-brand rates).
+    const rate = orderRate(order);
     const amount = cashbackRaw({
       usdCharged: order.payment.usdCharged,
       stockUsdPerUi: price,
       uiMultiplier: mint.uiMultiplier,
       decimals: mint.decimals,
+      rate,
     });
     cb = {
       ...cb,
@@ -86,7 +91,7 @@ export async function sendCashback(order: Order, deps: CashbackDeps): Promise<Ca
       uiMultiplier: mint.uiMultiplier,
       stockPriceUsd: price,
       usdValue: amount.usdValue,
-      listPriceUsdValue: order.payment.listPriceUsd * 0.05,
+      listPriceUsdValue: order.payment.listPriceUsd * rate,
       amountRaw: amount.amountRaw.toString(),
       amountUi: amount.amountUi,
     };

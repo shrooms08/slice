@@ -1,7 +1,60 @@
 // The Slice catalogue. Plain data, no secrets: safe to import from server and client code.
 
-/** Cashback paid in the stock of the company behind the purchase, as a fraction of the card price. */
-export const CASHBACK_RATE = 0.05;
+/**
+ * Cashback per brand, as fractions of the amount charged: a base rate on every order, plus a launch
+ * boost when the boost pool has budget left and the paying wallet is under its monthly cap (see
+ * src/lib/orders/boost.ts). Launch rates set by Slice, not supplier quotes. The one place to change.
+ */
+export const CASHBACK_RATES = {
+  // 2% total
+  apple: { baseRate: 0.01, boostRate: 0.01 },
+  amazon: { baseRate: 0.01, boostRate: 0.01 },
+  "google-play": { baseRate: 0.01, boostRate: 0.01 },
+  netflix: { baseRate: 0.01, boostRate: 0.01 },
+  "xbox-credit": { baseRate: 0.01, boostRate: 0.01 },
+  // 3% total
+  "meta-quest": { baseRate: 0.01, boostRate: 0.02 },
+  nike: { baseRate: 0.01, boostRate: 0.02 },
+  roblox: { baseRate: 0.01, boostRate: 0.02 },
+  gamestop: { baseRate: 0.01, boostRate: 0.02 },
+  southwest: { baseRate: 0.01, boostRate: 0.02 },
+  // 5% total
+  "gta-6": { baseRate: 0.01, boostRate: 0.04 },
+  lululemon: { baseRate: 0.01, boostRate: 0.04 },
+  "krispy-kreme": { baseRate: 0.01, boostRate: 0.04 },
+  "1-800-flowers": { baseRate: 0.01, boostRate: 0.04 },
+  "amc-theatres": { baseRate: 0.01, boostRate: 0.04 },
+} as const satisfies Record<string, CashbackRates>;
+
+export type CashbackRates = { baseRate: number; boostRate: number };
+
+/** Orders made before per-brand rates (no rate stored) were promised a flat 5%. */
+export const LEGACY_CASHBACK_RATE = 0.05;
+
+const RATES: Record<string, CashbackRates> = CASHBACK_RATES;
+
+/** An item's base and boost rates. Throws for an item without rates (a unit test checks all). */
+export function ratesFor(itemId: string): CashbackRates {
+  const r = RATES[itemId];
+  if (!r) throw new Error(`No cashback rates for ${itemId}.`);
+  return r;
+}
+
+/** Base plus boost: the most an order of this item can earn, as on its shop tile. */
+export function fullRate(itemId: string): number {
+  const r = ratesFor(itemId);
+  return Math.round((r.baseRate + r.boostRate) * 10000) / 10000;
+}
+
+/** The highest full rate in the catalogue ("Up to 5% back"). */
+export function maxFullRate(): number {
+  return Math.max(...Object.keys(RATES).map(fullRate));
+}
+
+/** "3%", "1%", "2.5%": a rate as the site shows it. */
+export function ratePercent(rate: number): string {
+  return `${Math.round(rate * 1000) / 10}%`;
+}
 
 export type Currency = "USD" | "EUR";
 

@@ -1,6 +1,6 @@
 # Slice
 
-**Buy the gift cards you already buy with any Solana token, and get 5% back as stock in the company behind the card.**
+**Buy the gift cards you already buy with any Solana token, and get up to 5% back as stock in the company behind the card.**
 
 Live: **https://slice-gecko.vercel.app**
 
@@ -14,36 +14,38 @@ Demo video: _link coming soon_
 2. **Pay with any token in your Solana wallet.** Slice lists what your wallet can pay with, suggests one, and shows the exact amount before you approve.
 3. **One transaction.** Your token is swapped to USDC through Jupiter and paid to Slice in a single signed transaction. Slice verifies it on-chain.
 4. **Get your card.** Slice buys the gift card from Bitrefill. You reveal the code by signing a free message with the wallet that paid, then **redeem it on the service yourself** (Xbox, Netflix, Nike and so on).
-5. **Get your slice.** Slice sends 5% of what you paid back to your wallet as a tokenized stock of the company behind the card (Take-Two for GTA 6, Microsoft for Xbox credit, Nike for Nike, and so on). Track it in **My Slices**; hold it, send it or sell it on Jupiter.
+5. **Get your slice.** Slice sends 1% to 5% of what you paid back to your wallet (each brand has its own rate, shown on its tile and at checkout) as a tokenized stock of the company behind the card (Take-Two for GTA 6, Microsoft for Xbox credit, Nike for Nike, and so on). Track it in **My Slices**; hold it, send it or sell it on Jupiter.
 
 ## Catalogue
 
 15 cards. Each card is a brand the stock's company owns, sold by Bitrefill in stock with fixed denominations, and each stock token has a CoinGecko price and at least $1,000 of on-chain pool liquidity. Gift cards are region-locked: buy the region where you will redeem.
 
-| Card | Category | Region | Cashback in | Token |
-| --- | --- | --- | --- | --- |
-| GTA 6 (US Xbox card) | Gaming | US | Take-Two | TTWO |
-| Netflix | Streaming | Europe | Netflix | NFLXx |
-| Apple | Shopping | Germany | Apple | AAPLx |
-| Amazon.de | Shopping | Germany | Amazon | AMZNx |
-| Google Play | Other | Germany | Alphabet | GOOGLx |
-| Xbox credit (US Xbox card) | Gaming | US | Microsoft | MSFTx |
-| Meta Quest | Gaming | Germany | Meta | META |
-| GameStop | Gaming | US | GameStop | GMEx |
-| Roblox | Gaming | Europe | Roblox | RBLX |
-| Nike | Shopping | Germany | Nike | NKE |
-| lululemon | Shopping | US | lululemon | LULU |
-| 1-800-Flowers.com | Shopping | US | 1-800-Flowers | FLWS |
-| Krispy Kreme | Food and drink | US | Krispy Kreme | DNUT |
-| Southwest Airlines | Travel | US | Southwest Airlines | LUV |
-| AMC Theatres | Other | US | AMC Entertainment | AMC |
+| Card | Category | Region | Cashback in | Token | Rate (base + launch boost) |
+| --- | --- | --- | --- | --- | --- |
+| GTA 6 (US Xbox card) | Gaming | US | Take-Two | TTWO | 5% (1% + 4%) |
+| Netflix | Streaming | Europe | Netflix | NFLXx | 2% (1% + 1%) |
+| Apple | Shopping | Germany | Apple | AAPLx | 2% (1% + 1%) |
+| Amazon.de | Shopping | Germany | Amazon | AMZNx | 2% (1% + 1%) |
+| Google Play | Other | Germany | Alphabet | GOOGLx | 2% (1% + 1%) |
+| Xbox credit (US Xbox card) | Gaming | US | Microsoft | MSFTx | 2% (1% + 1%) |
+| Meta Quest | Gaming | Germany | Meta | META | 3% (1% + 2%) |
+| GameStop | Gaming | US | GameStop | GMEx | 3% (1% + 2%) |
+| Roblox | Gaming | Europe | Roblox | RBLX | 3% (1% + 2%) |
+| Nike | Shopping | Germany | Nike | NKE | 3% (1% + 2%) |
+| lululemon | Shopping | US | lululemon | LULU | 5% (1% + 4%) |
+| 1-800-Flowers.com | Shopping | US | 1-800-Flowers | FLWS | 5% (1% + 4%) |
+| Krispy Kreme | Food and drink | US | Krispy Kreme | DNUT | 5% (1% + 4%) |
+| Southwest Airlines | Travel | US | Southwest Airlines | LUV | 3% (1% + 2%) |
+| AMC Theatres | Other | US | AMC Entertainment | AMC | 5% (1% + 4%) |
+
+**How the rate works.** Every order earns its brand's base rate. It also earns the launch boost when the boost pool can cover the whole boost and the paying wallet is under its monthly boost cap; otherwise it earns the base rate only (never part of a boost), and checkout says why. The rate is decided when the payment is quoted, carried in the signed quote and honoured when the order is filled, so you always get what the screen showed. Rates live in one table in `src/lib/catalogue.ts`; `GET /api/pool` reports the pool (the site shows only the percent left).
 
 The list comes from `npm run catalogue:discover` (read-only): it lists the tokenized stocks with a Solana mint in CoinGecko's xStocks and Backpack categories, pairs each with its company's own consumer brand on Bitrefill, and checks stock, currency, price, liquidity and the mint on mainnet. `npm run gate:check -- --catalogue` re-checks every item. The first five are the Featured row.
 
 ## Try it in two minutes
 
 - **No wallet:** open [/demo](https://slice-gecko.vercel.app/demo). It walks through the whole flow with a sample wallet and live prices. Nothing is sent.
-- **With a Solana wallet** (Phantom, Solflare, Backpack): the site runs in **TEST MODE**. Every card is charged about **$0.02 of any token** you choose, Bitrefill delivers its **test gift card**, and Slice sends a **real stock-token cashback** (5% of the $0.02) to your wallet. You need a little SOL for network fees.
+- **With a Solana wallet** (Phantom, Solflare, Backpack): the site runs in **TEST MODE**. Every card is charged about **$0.02 of any token** you choose, Bitrefill delivers its **test gift card**, and Slice sends a **real stock-token cashback** (the brand's rate, 1% to 5%, of the $0.02) to your wallet. You need a little SOL for network fees.
 
 | Home | Checkout | Order with cashback | My Slices |
 | --- | --- | --- | --- |
@@ -55,7 +57,7 @@ All calls go from the server to the CoinGecko Pro API (`pro-api.coingecko.com`) 
 
 | Endpoint | What it powers on screen | Cache |
 | --- | --- | --- |
-| `GET /simple/price` (SOL and every catalogue stock token, USD and EUR, 24h change) | SOL values in the wallet list; stock prices; **My Slices** totals in USD and EUR with 24h change; the **cashback amount** (5% of the USD paid, converted to stock tokens at this price); the EUR/USD rate | 60 s |
+| `GET /simple/price` (SOL and every catalogue stock token, USD and EUR, 24h change) | SOL values in the wallet list; stock prices; **My Slices** totals in USD and EUR with 24h change; the **cashback amount** (the order's rate times the USD paid, converted to stock tokens at this price); the EUR/USD rate | 60 s |
 | `GET /onchain/simple/networks/solana/token_price/{addresses}` (price, 24h change, pool reserves) | **Wallet token values** and the amount you pay for every SPL and Token-2022 token; the **Suggested** token (the affordable token with the best 24h change); an onchain cross-check of the stock price before cashback is sent. Pools under $1,000 of reserves are ignored | 60 s |
 | `GET /onchain/networks/solana/tokens/multi/{addresses}` | Token **names, symbols, decimals and icons** (`image_url`) in the "Pay with" list | 24 h |
 | `GET /coins/markets` (`image`) | **Token icons**: the stock icons on tickets, the order page, My Slices and the floating objects, plus SOL and the demo's sample tokens | 24 h |
@@ -109,6 +111,8 @@ npm run build               # production build
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis REST URL and token | Vercel Marketplace Upstash integration, or upstash.com |
 | `ORDER_ENCRYPTION_KEY` | 32 bytes, base64: encrypts gift codes at rest | `openssl rand -base64 32` |
 | `ALLOW_REAL_PURCHASES` | Safety switch for real card purchases. Leave unset | Leave unset |
+| `LAUNCH_POOL_USD` | Optional, server only. Launch boost budget in US dollars. Default `0.25` | Set by you |
+| `BOOST_CAP_USD_PER_WALLET` | Optional, server only. Most boost one wallet earns per calendar month (UTC), US dollars. Default `5` | Set by you |
 | `NEXT_PUBLIC_HERO_3D` | `true` (default) shows the 3D hero on capable desktops; `false` keeps the dotted objects | Optional |
 
 `KV_REST_API_READ_ONLY_TOKEN`, `KV_URL` and `REDIS_URL` are added by the Upstash integration but not read by the app. `node scripts/check-env.mjs` names any missing required variable. At runtime, a missing variable makes the API answer "not configured on the server" and the server log names the variable.
@@ -122,7 +126,9 @@ The project started on **9 December 2026**; the first commit is "Gate checks for
 - **Gift cards are region-locked:** each tile shows its region (Germany, Europe or US); see [Catalogue](#catalogue).
 - **Cashback for a stock the treasury does not hold yet is sent later.** The card is delivered at once; the order shows "cashback pending" until the Slice wallet holds that stock token, then `npm run cashback:retry` sends it. `npm run treasury:status` lists the unfunded tokens, and `npm run treasury:fund-all` funds them all, paying with USDC, USDG or SOL.
 - **You redeem the code yourself** on the service.
-- **Cashback is funded by Slice** from a small treasury, at a 5% promotional rate, in this hackathon build.
+- **Cashback is funded by Slice** in this hackathon build: both the base rates and the launch boost pool, from a small treasury.
+- **The launch boost is limited:** a small pool (`LAUNCH_POOL_USD`, default $0.25) and a per-wallet monthly cap (`BOOST_CAP_USD_PER_WALLET`, default $5). Once either is used up, orders earn the 1% base rate. Shop tiles show each brand's full rate; checkout shows the rate that applies.
+- **Orders made before per-brand rates** keep their 5% and show it.
 - **Real card purchases are built and simulated but switched off.** Test mode uses Bitrefill's test product.
 - **Swaps can overpay by about 1%** (slippage and sizing margin; never more than 2%).
 - **The payer funds a small one-time account rent** when a token account has to be created.
@@ -133,17 +139,19 @@ The project started on **9 December 2026**; the first commit is "Gate checks for
 
 ## Business model
 
-Today the 5% cashback is a promotional rate paid by Slice from its own treasury. The planned model below is not live.
+Cashback is a per-brand base rate plus capped launch boosts. None of the funding below is live yet.
 
-- **Planned:** reseller margin on gift cards, with part of it passed on as stock cashback.
-- **Planned:** a small fee on the token swap at checkout.
-- **Planned:** cashback funded by stock issuers or by the brands themselves.
-- **Later:** the Slice card.
+- **Base rate:** designed to come from supplier margin (Bitrefill's public affiliate rate is 1%, paid in store credit).
+- **Boosts:** designed to be funded by brands and stock token issuers, through a capped pool.
+- **Per-wallet monthly caps** limit how much boost any one wallet can draw.
+- The rates shown are launch rates set by Slice, not supplier quotes. In this hackathon build Slice funds both the base rate and the pool itself.
+- **Roadmap:** a small fee on swaps, and the Slice card, funded by card fees.
 
 ## Roadmap
 
-- **The Slice card:** pay any merchant directly and get stock back in the company you paid.
-- **Supplier-funded cashback** instead of a Slice treasury.
+- **The Slice card:** pay any merchant directly and get stock back in the company you paid, funded by card fees.
+- **Funded cashback:** base rates from supplier margin, boosts from brands and stock token issuers, instead of a Slice treasury.
+- **A small fee on swaps** at checkout.
 - **More regions and brands** (up to 24 in this build's catalogue).
 - **In-app selling** of slices.
 

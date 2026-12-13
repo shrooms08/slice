@@ -7,6 +7,7 @@ import { formatMoney, formatTokenAmount } from "@/lib/format";
 import type { PublicOrder } from "@/lib/orders/types";
 import { solscanTxUrl } from "@/lib/payment";
 import { useCountUp } from "@/components/ui/motion";
+import { appliedRatePercent, rateBreakdown } from "@/lib/rate-text";
 import { Progress } from "@/components/ui/Progress";
 import { tileBrand } from "@/components/shop/ShopTicket";
 import { OrderTicketShell, useStubDrop } from "./OrderTicket";
@@ -91,10 +92,26 @@ function OrderTicket({ order, waiting }: { order: PublicOrder; waiting: boolean 
       status={waiting ? "Getting your card" : "Delivered"}
       testCard={order.testMode}
       code={code}
-      cashback={<Cashback order={order} waiting={waiting} dropped={dropped} />}
+      cashback={
+        <>
+          <Cashback order={order} waiting={waiting} dropped={dropped} />
+          <RateLine order={order} />
+        </>
+      }
       orderNo={order.id}
       dropped={dropped}
     />
+  );
+}
+
+/** The rate this order earned, locked when it was quoted ("Rate: 3%, 1% Slice rate + 2% launch boost"). */
+function RateLine({ order }: { order: PublicOrder }) {
+  const breakdown = rateBreakdown(order.cashback.rate);
+  return (
+    <span className="cashback-note">
+      Rate: <span className="tnum">{appliedRatePercent(order.cashback.rate)}</span>
+      {breakdown ? `, ${breakdown}` : ""}
+    </span>
   );
 }
 
@@ -174,7 +191,7 @@ function Cashback({ order, waiting, dropped }: { order: PublicOrder; waiting: bo
   return (
     <>
       <span className="stub-value">
-        5% back in <span className="accent">{order.item.company}</span> stock
+        {appliedRatePercent(order.cashback.rate)} back in <span className="accent">{order.item.company}</span> stock
       </span>
       {!waiting && listPrice}
     </>

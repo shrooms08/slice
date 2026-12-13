@@ -6,7 +6,7 @@ export type TopoPanel = "hero" | "shop" | "checkout" | "order" | "slices" | "dem
 
 /** Things the line art must never sit behind (besides every line of text). */
 const PROTECT =
-  ".btn, .ticket, .checkout-preview, .token-list, .pay, .stub-card, .order-card, .chip, .float, .progress, .sample-label, .demo-dots, .history-list, .dock-bar, input, img, .stub-ghost";
+  ".btn, .ticket, .checkout-preview, .token-list, .pay, .stub-card, .order-card, .chip, .float, .progress, .sample-label, .demo-dots, .history-list, .dock-bar, .pool-meter, input, img, .stub-ghost";
 const PAD = 16;
 const FEATHER = 9;
 

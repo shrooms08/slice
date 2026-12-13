@@ -6,6 +6,9 @@ import { Redis } from "@upstash/redis";
 import { findItem } from "@/lib/catalogue";
 import { bitrefillClient } from "@/lib/orders/bitrefill";
 import { sendCashback } from "@/lib/orders/cashback";
+import { boostHooks } from "@/lib/orders/boost";
+import { rateFromQuote } from "@/lib/orders/rate";
+import { boostLedger } from "@/lib/server/boost";
 import { decryptCode } from "@/lib/orders/crypto";
 import { payInvoiceUsdc } from "@/lib/orders/invoice-payment";
 import { signatureState } from "@/lib/orders/onchain";
@@ -82,6 +85,7 @@ function processDeps(): ProcessDeps {
     encryptionKey: orderEncryptionKey(),
     allowRealPurchases: allowRealPurchases(),
     log,
+    boost: boostHooks(boostLedger()),
   };
 }
 
@@ -150,7 +154,8 @@ export async function fulfilPayment(signature: string, referenceToken: string): 
       listPriceUsd: Math.round(listPriceUsd * 100) / 100,
     },
     card: { productId: item.bitrefill.productId },
-    cashback: { mint: item.stock.solanaMint, attempts: 0 },
+    // The rate the quote promised (and the boost it holds), honoured whatever the pool says now.
+    cashback: { mint: item.stock.solanaMint, attempts: 0, rate: rateFromQuote(ref.cb, ref.id, ref.iat) },
   });
   log(`${created ? "created" : "found"} order ${orderId} for payment ${signature.slice(0, 12)}…`);
   scheduleProcessing(orderId);

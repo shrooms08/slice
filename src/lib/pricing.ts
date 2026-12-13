@@ -1,5 +1,5 @@
 // Pure price math. No I/O: shared by /api/quote and the Checkout screen so both give the same numbers.
-import { CASHBACK_RATE, type Currency } from "@/lib/catalogue";
+import type { Currency } from "@/lib/catalogue";
 import type { FiatPrice } from "@/lib/api-types";
 
 export function priceIn(price: FiatPrice, currency: Currency): number {
@@ -19,7 +19,7 @@ export function tokenAmountFor(cardValue: number, tokenPrice: number, decimals: 
   return Math.ceil(raw * factor - 1e-9) / factor;
 }
 
-/** Cashback value in the card's currency, rounded to cents. */
-export function cashbackValue(cardValue: number): number {
-  return Math.round(cardValue * CASHBACK_RATE * 100) / 100;
+/** Cashback value in the card's currency at a rate (a fraction), rounded to cents. */
+export function cashbackValue(cardValue: number, rate: number): number {
+  return Math.round(cardValue * rate * 100) / 100;
 }

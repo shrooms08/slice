@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { ApiError, CatalogueResponse, QuoteResponse, SliceOrderSummary } from "@/lib/api-types";
-import { findItem } from "@/lib/catalogue";
+import { findItem, fullRate } from "@/lib/catalogue";
 import { SAMPLE_TOKENS } from "@/lib/sample-tokens";
 import { formatMoney, formatTokenAmount } from "@/lib/format";
 import { cashbackValue } from "@/lib/pricing";
@@ -35,12 +35,14 @@ const SAMPLE_HOLDINGS: Record<string, number> = {
 const DEMO_ORDER_ID = "demo-order";
 const SAMPLE_CODE = "SAMPLE-7Q2K-XXXX";
 
+// Orders at different rates: 5% (1% Slice rate + 4% launch boost), 2% (1% + 1%), and one Amazon
+// order at the 1% Slice rate only (made after the sample wallet hit its monthly boost limit).
 const SAMPLE_ORDERS: SliceOrderSummary[] = [
-  { id: DEMO_ORDER_ID, createdAt: "2026-12-10T14:20:00Z", status: "cashback_sent", testMode: false, itemName: "GTA 6", package: { value: 80, currency: "USD" }, cashback: { amountUi: 0.018, usdValue: 4, symbol: "TTWO" } },
-  { id: "demo-2", createdAt: "2026-11-21T09:05:00Z", status: "cashback_sent", testMode: false, itemName: "Netflix", package: { value: 50, currency: "EUR" }, cashback: { amountUi: 0.045, usdValue: 2.7, symbol: "NFLXx" } },
-  { id: "demo-3", createdAt: "2026-11-02T18:40:00Z", status: "cashback_sent", testMode: false, itemName: "Amazon", package: { value: 50, currency: "EUR" }, cashback: { amountUi: 0.011, usdValue: 2.7, symbol: "AMZNx" } },
-  { id: "demo-4", createdAt: "2026-10-15T12:00:00Z", status: "cashback_sent", testMode: false, itemName: "Apple", package: { value: 50, currency: "EUR" }, cashback: { amountUi: 0.008, usdValue: 2.7, symbol: "AAPLx" } },
-  { id: "demo-5", createdAt: "2026-09-28T20:15:00Z", status: "cashback_sent", testMode: false, itemName: "Google Play", package: { value: 20, currency: "EUR" }, cashback: { amountUi: 0.004, usdValue: 1.08, symbol: "GOOGLx" } },
+  { id: DEMO_ORDER_ID, createdAt: "2026-12-10T14:20:00Z", status: "cashback_sent", testMode: false, itemName: "GTA 6", package: { value: 80, currency: "USD" }, cashback: { amountUi: 0.018, usdValue: 4, symbol: "TTWO", rate: 0.05 } },
+  { id: "demo-2", createdAt: "2026-11-21T09:05:00Z", status: "cashback_sent", testMode: false, itemName: "Netflix", package: { value: 50, currency: "EUR" }, cashback: { amountUi: 0.018, usdValue: 1.08, symbol: "NFLXx", rate: 0.02 } },
+  { id: "demo-3", createdAt: "2026-11-02T18:40:00Z", status: "cashback_sent", testMode: false, itemName: "Amazon", package: { value: 50, currency: "EUR" }, cashback: { amountUi: 0.0022, usdValue: 0.54, symbol: "AMZNx", rate: 0.01 } },
+  { id: "demo-4", createdAt: "2026-10-15T12:00:00Z", status: "cashback_sent", testMode: false, itemName: "Apple", package: { value: 50, currency: "EUR" }, cashback: { amountUi: 0.0032, usdValue: 1.08, symbol: "AAPLx", rate: 0.02 } },
+  { id: "demo-5", createdAt: "2026-09-28T20:15:00Z", status: "cashback_sent", testMode: false, itemName: "Google Play", package: { value: 20, currency: "EUR" }, cashback: { amountUi: 0.0016, usdValue: 0.43, symbol: "GOOGLx", rate: 0.02 } },
 ];
 
 const usd = (n: number) => formatMoney(Math.round(n * 100) / 100, "USD", { cents: true });
@@ -160,7 +162,7 @@ export function DemoFlow() {
   });
 
   const ttwo = stockPrice("gta-6");
-  const cashbackUsd = cashbackValue(80);
+  const cashbackUsd = cashbackValue(80, fullRate("gta-6"));
   const cashbackTtwo = ttwo ? cashbackUsd / ttwo.usd : null;
 
   const copy: Record<Step, [string, string]> = {
@@ -261,7 +263,7 @@ export function DemoFlow() {
         </div>
       </section>
 
-      {step === 4 && <OrderHistory orders={SAMPLE_ORDERS} onOrder={(id) => id === DEMO_ORDER_ID && setStep(3)} />}
+      {step === 4 && <OrderHistory orders={SAMPLE_ORDERS} sample onOrder={(id) => id === DEMO_ORDER_ID && setStep(3)} />}
 
       <Dock>
         {back && (
@@ -361,6 +363,7 @@ function OrderStep({ cashbackUsd, cashbackTtwo }: { cashbackUsd: number; cashbac
               ) : null}{" "}
               of Take-Two stock.
             </span>
+            <span className="cashback-note">Rate: 5%, 1% Slice rate + 4% launch boost</span>
             <span className="cashback-note">On a real order this links to the transaction on Solscan.</span>
           </>
         }

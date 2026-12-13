@@ -8,6 +8,7 @@ import { bitrefillClient } from "../src/lib/orders/bitrefill.ts";
 import { sendCashback } from "../src/lib/orders/cashback.ts";
 import { processOrder } from "../src/lib/orders/process.ts";
 import { OrderStore } from "../src/lib/orders/store.ts";
+import { BoostLedger, boostConfigFrom, boostHooks } from "../src/lib/orders/boost.ts";
 import { connection, loadEnv, requireEnv, requireRpcUrl, sliceKeypair, solscanTx } from "./lib/common.mjs";
 
 loadEnv();
@@ -21,7 +22,10 @@ requireEnv([
   "ORDER_ENCRYPTION_KEY",
 ]);
 requireRpcUrl();
-const store = new OrderStore(new Redis({ url: process.env.KV_REST_API_URL.trim(), token: process.env.KV_REST_API_TOKEN.trim() }));
+const redis = new Redis({ url: process.env.KV_REST_API_URL.trim(), token: process.env.KV_REST_API_TOKEN.trim() });
+const store = new OrderStore(redis);
+// Same launch boost bookkeeping as the server: a retried cashback marks its locked boost paid.
+const boost = boostHooks(new BoostLedger(redis, boostConfigFrom(process.env)));
 const conn = connection();
 const slice = sliceKeypair();
 
@@ -51,6 +55,7 @@ const deps = {
   },
   encryptionKey: process.env.ORDER_ENCRYPTION_KEY.trim(),
   allowRealPurchases: false,
+  boost,
   log: (l) => console.log(`  ${l}`),
 };
 

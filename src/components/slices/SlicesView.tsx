@@ -14,6 +14,7 @@ import { StockIcon } from "@/components/ui/TokenIcon";
 import { change24h } from "@/components/checkout/PayWithList";
 import { CountUp, Reveal } from "@/components/ui/motion";
 import { TopoArt } from "@/components/ui/TopoArt";
+import { LEGACY_CASHBACK_RATE, ratePercent } from "@/lib/catalogue";
 
 const STATUS_LABEL: Record<string, string> = {
   paid: "Paid, getting your card",
@@ -164,7 +165,7 @@ function HoldingStub({ holding: h, sample }: { holding: Holding; sample: boolean
 }
 
 /** Order history: one light panel row that opens into the list. */
-export function OrderHistory({ orders, orderHref, onOrder }: { orders: SliceOrderSummary[]; orderHref?: (id: string) => string; onOrder?: (id: string) => void }) {
+export function OrderHistory({ orders, orderHref, onOrder, sample = false }: { orders: SliceOrderSummary[]; orderHref?: (id: string) => string; onOrder?: (id: string) => void; sample?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <section className="history panel panel-light grain">
@@ -174,6 +175,7 @@ export function OrderHistory({ orders, orderHref, onOrder }: { orders: SliceOrde
           <span className="history-count">
             {orders.length} {orders.length === 1 ? "order" : "orders"}
           </span>
+          {sample && <span className="sample-label sample-label-xs">SAMPLE DATA</span>}
           <span className="flex-1" />
           <span className="history-chevron" aria-hidden>
             ⌄
@@ -208,7 +210,8 @@ function HistoryRow({ order: o }: { order: SliceOrderSummary }) {
           {o.testMode && <span className="tag ml-2">TEST</span>}
         </span>
         <span className="history-meta">
-          {new Date(o.createdAt).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })} · {STATUS_LABEL[o.status] ?? o.status}
+          {new Date(o.createdAt).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })} · {STATUS_LABEL[o.status] ?? o.status} ·{" "}
+          <span className="tnum">{ratePercent(o.cashback.rate ?? LEGACY_CASHBACK_RATE)} back</span>
         </span>
       </span>
       {o.cashback.amountUi != null && (

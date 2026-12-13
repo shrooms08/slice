@@ -2,7 +2,7 @@
 
 import type { CSSProperties } from "react";
 import Link from "next/link";
-import { CASHBACK_RATE, CATALOGUE } from "@/lib/catalogue";
+import { CATALOGUE, fullRate, ratePercent } from "@/lib/catalogue";
 import { StockIcon } from "@/components/ui/TokenIcon";
 import { BrandObject } from "./BrandObject";
 import { FLOAT_OBJECT, type ObjectKind } from "./objects";
@@ -38,8 +38,8 @@ export function FloatingObject({ itemId, at, rot, dx, dy, dur, delay, compact = 
   if (!item) return null;
   const drawn = kind ?? FLOAT_OBJECT[item.id];
   const company = item.stock.company;
-  const pct = Math.round(CASHBACK_RATE * 100);
-  const long = `${item.name} · ${pct}% back in ${company} stock`;
+  const rate = fullRate(item.id);
+  const long = `${item.name} · ${ratePercent(rate)} back in ${company} stock`;
   const style = {
     ...at,
     "--rot": `${rot}deg`,
@@ -75,7 +75,7 @@ export function FloatingObject({ itemId, at, rot, dx, dy, dur, delay, compact = 
           </span>
           <span className="float-tag" aria-hidden>
             <span className="float-tag-short">
-              {company.toUpperCase()} · {(CASHBACK_RATE * 100).toFixed(2)}%
+              {company.toUpperCase()} · {(rate * 100).toFixed(2)}%
             </span>
             <span className="float-tag-long">{long}</span>
           </span>

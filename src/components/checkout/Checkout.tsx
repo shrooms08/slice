@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { WalletReadyState } from "@solana/wallet-adapter-base";
-import type { CatalogueItem } from "@/lib/catalogue";
+import { fullRate, ratesFor, type CatalogueItem } from "@/lib/catalogue";
 import { cashbackValue } from "@/lib/pricing";
 import { formatMoney, formatTokenAmount } from "@/lib/format";
 import { emptyStateMessage } from "@/lib/checkout-tokens";
@@ -14,6 +14,9 @@ import { CountUp, Reveal } from "@/components/ui/motion";
 import { StubField, Ticket, TicketPrice } from "@/components/ui/Ticket";
 import { StockIcon } from "@/components/ui/TokenIcon";
 import { DockSlot } from "@/components/ui/DockSlot";
+import { PoolMeter } from "@/components/ui/PoolMeter";
+import { poolData, usePool } from "@/components/ui/usePool";
+import { CashbackRate, type ShownRate } from "./CashbackRate";
 import { objectLabel } from "@/components/shop/ShopTicket";
 import { OpenInWallet } from "./OpenInWallet";
 import { PackagePicker } from "./PackagePicker";
@@ -58,6 +61,18 @@ export function Checkout({ item, testPriceUsd, header }: Props) {
   const paid = payment.state.step === "paid" ? payment.state : null;
   const { fulfil } = order;
   const [selectedRow, setSelectedRow] = useState<PayRow | null>(null);
+  // The cashback rate: locked in the prepared quote once there is one; before that, the server's
+  // preview for this amount and wallet (pool budget and monthly cap); until it loads, the full rate.
+  const poolState = usePool({ item: item.id, package: packageValue, wallet: publicKey?.toBase58() ?? null });
+  const pool = poolData(poolState);
+  const s = payment.state;
+  const prep = s.step === "signing" || s.step === "confirming" || s.step === "paid" ? s.prep : null;
+  const { baseRate, boostRate } = ratesFor(item.id);
+  const rate: ShownRate = prep?.cashback
+    ? prep.cashback
+    : pool?.preview
+      ? { base: pool.preview.baseRate, boost: pool.preview.boosted ? pool.preview.boostRate : 0, total: pool.preview.rate, noBoost: pool.preview.noBoost }
+      : { base: baseRate, boost: boostRate, total: fullRate(item.id) };
   // Payment received: create the order and move to its page.
   useEffect(() => {
     if (paid) void fulfil({ signature: paid.signature, reference: paid.prep.reference });
@@ -73,7 +88,7 @@ export function Checkout({ item, testPriceUsd, header }: Props) {
         stub={
           <StubField label="Slice" icon={<StockIcon itemId={item.id} />}>
             <span className="cashback-line">
-              You get back <span className="accent">{formatMoney(cashbackValue(packageValue), currency, { cents: true })}</span> of {item.stock.company} stock
+              You get back <span className="accent">{formatMoney(cashbackValue(packageValue, rate.total), currency, { cents: true })}</span> of {item.stock.company} stock
             </span>
           </StubField>
         }
@@ -139,6 +154,11 @@ export function Checkout({ item, testPriceUsd, header }: Props) {
           {testPriceUsd != null && (
             <p className="test-price font-semibold text-[var(--off-white)]">Test price: {formatMoney(testPriceUsd, "USD", { cents: true })}</p>
           )}
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <CashbackRate rate={rate} locked={!!prep?.cashback} />
+          <PoolMeter pool={poolState} />
         </div>
 
         <section className="flex flex-col gap-3">
