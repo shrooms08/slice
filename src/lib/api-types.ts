@@ -195,6 +195,8 @@ export type PoolResponse = {
   leftUsd: number;
   /** Whole percent of the budget left (0-100): the site shows only this. */
   percentLeft: number;
+  /** Per item: can the pool still cover its boost on its smallest order? (tiles show the base rate if not) */
+  boostCovered: Record<string, boolean>;
   /** With ?item=&package=[&wallet=]: the rate this order would get right now (not held). */
   preview?: { baseRate: number; boostRate: number; boosted: boolean; rate: number; noBoost?: "pool" | "cap" };
 };

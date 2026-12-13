@@ -56,7 +56,9 @@ export function PayWithList({ rows, suggested, selected, onSelect, disabled, cha
                   {r.key === suggested && <span className="tag">Suggested</span>}
                 </span>
                 <span className="token-meta tnum">
-                  <span className="whitespace-nowrap">{formatTokenShort(r.balance)} {r.symbol}</span> · <span className="whitespace-nowrap">{change24h(r.change24hPct)}</span>
+                  {/* The dot travels with the change, so a wrap never leaves it at a line start. */}
+                  <span className="whitespace-nowrap">{formatTokenShort(r.balance)} {r.symbol}</span>{" "}
+                  <span className="whitespace-nowrap">· {change24h(r.change24hPct)}</span>
                 </span>
               </span>
               <span className="token-row-right flex flex-col items-end gap-1 text-right">

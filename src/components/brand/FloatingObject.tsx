@@ -2,7 +2,8 @@
 
 import type { CSSProperties } from "react";
 import Link from "next/link";
-import { CATALOGUE, fullRate, ratePercent } from "@/lib/catalogue";
+import { CATALOGUE, ratePercent } from "@/lib/catalogue";
+import { useDisplayRate } from "@/components/ui/poolStatus";
 import { StockIcon } from "@/components/ui/TokenIcon";
 import { BrandObject } from "./BrandObject";
 import { FLOAT_OBJECT, type ObjectKind } from "./objects";
@@ -35,11 +36,11 @@ export type FloatPlacement = {
  */
 export function FloatingObject({ itemId, at, rot, dx, dy, dur, delay, compact = false, kind, wide = false }: FloatPlacement) {
   const item = CATALOGUE.find((i) => i.id === itemId);
+  const { rate, paused } = useDisplayRate(itemId);
   if (!item) return null;
   const drawn = kind ?? FLOAT_OBJECT[item.id];
   const company = item.stock.company;
-  const rate = fullRate(item.id);
-  const long = `${item.name} · ${ratePercent(rate)} back in ${company} stock`;
+  const long = `${item.name} · ${ratePercent(rate)} back in ${company} stock${paused ? " (boost paused)" : ""}`;
   const style = {
     ...at,
     "--rot": `${rot}deg`,
@@ -76,6 +77,8 @@ export function FloatingObject({ itemId, at, rot, dx, dy, dur, delay, compact = 
           <span className="float-tag" aria-hidden>
             <span className="float-tag-short">
               {company.toUpperCase()} · {(rate * 100).toFixed(2)}%
+              {/* Its own small line, so the tag stays as wide as before. */}
+              {paused && <span className="float-tag-paused">BOOST PAUSED</span>}
             </span>
             <span className="float-tag-long">{long}</span>
           </span>

@@ -1,6 +1,7 @@
 "use client";
 
-import { fullRate, ratePercent, type CatalogueItem } from "@/lib/catalogue";
+import { ratePercent, type CatalogueItem } from "@/lib/catalogue";
+import { useDisplayRate } from "@/components/ui/poolStatus";
 import { formatMoney } from "@/lib/format";
 import { cashbackValue } from "@/lib/pricing";
 import { CountUp } from "@/components/ui/motion";
@@ -21,6 +22,9 @@ export function objectLabel(item: CatalogueItem): string {
 /** A shop ticket. Featured items show the exact price and cashback; others "From" and their rate ("3% back"). */
 export function ShopTicket({ item, tag, fill = false }: { item: CatalogueItem; tag?: string; fill?: boolean }) {
   const { packages, currency } = item.bitrefill;
+  // Full rate, or the base rate with "boost paused" once the pool cannot cover this brand's boost.
+  const { rate, paused } = useDisplayRate(item.id);
+  const pausedNote = paused ? <span className="boost-paused">boost paused</span> : null;
   const featured = item.displayPrice != null;
   const price = featured ? item.displayPrice! : Math.min(...packages);
   const whole = Number.isInteger(price);
@@ -39,13 +43,13 @@ export function ShopTicket({ item, tag, fill = false }: { item: CatalogueItem; t
         featured ? (
           <>
             <StubField label="Slice" icon={<StockIcon itemId={item.id} />}>
-              <span className="accent">{formatMoney(cashbackValue(packages[0], fullRate(item.id)), currency, { cents: true })}</span> of {item.stock.company} stock
+              <span className="accent">{formatMoney(cashbackValue(packages[0], rate), currency, { cents: true })}</span> of {item.stock.company} stock{pausedNote}
             </StubField>
             <StubField label="Stock">{item.stock.symbol}</StubField>
           </>
         ) : (
           <StubField label="Slice" icon={<StockIcon itemId={item.id} />}>
-            <span className="accent">{ratePercent(fullRate(item.id))} back</span> in {item.stock.company} stock
+            <span className="accent">{ratePercent(rate)} back</span> in {item.stock.company} stock{pausedNote}
           </StubField>
         )
       }

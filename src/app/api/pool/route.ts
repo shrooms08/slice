@@ -1,5 +1,6 @@
 import { connection, type NextRequest } from "next/server";
-import { findItem, isItemPackage, ratesFor } from "@/lib/catalogue";
+import { CATALOGUE, findItem, isItemPackage, ratesFor } from "@/lib/catalogue";
+import { boostCovered } from "@/lib/rate-display";
 import type { PoolResponse } from "@/lib/api-types";
 import { TEST_PRICE_USD } from "@/lib/payment";
 import { boostLedger } from "@/lib/server/boost";
@@ -20,7 +21,16 @@ export async function GET(request: NextRequest) {
   const ledger = boostLedger();
   try {
     const status = await ledger.status();
-    const body: PoolResponse = { ...status };
+    const testMode = isTestMode();
+    // EUR cards need the rate only outside TEST MODE (cached prices, no extra call per item).
+    const fx = !testMode && CATALOGUE.some((i) => i.bitrefill.currency === "EUR") ? eurPerUsd(await getCoinPrices()) : 1;
+    const covered: Record<string, boolean> = {};
+    for (const item of CATALOGUE) {
+      const smallest = Math.min(...item.bitrefill.packages);
+      const charge = testMode ? TEST_PRICE_USD : item.bitrefill.currency === "USD" ? smallest : smallest / fx;
+      covered[item.id] = boostCovered(status.leftUsd, charge, ratesFor(item.id).boostRate);
+    }
+    const body: PoolResponse = { ...status, boostCovered: covered };
     const itemId = params.get("item");
     if (itemId) {
       const item = findItem(itemId);

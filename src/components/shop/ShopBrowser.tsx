@@ -1,7 +1,9 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
-import { CATALOGUE, CATEGORIES, fullRate, type Category } from "@/lib/catalogue";
+import { CATALOGUE, CATEGORIES, type Category } from "@/lib/catalogue";
+import { displayRate } from "@/lib/rate-display";
+import { usePoolStatus } from "@/components/ui/poolStatus";
 import { ShopTicket, tileBrand } from "./ShopTicket";
 
 type Filter = Category | "All";
@@ -18,12 +20,15 @@ export function ShopBrowser() {
   const [filter, setFilter] = useState<Filter>("All");
   const [query, setQuery] = useState("");
   const [byRate, setByRate] = useState(false);
+  const pool = usePoolStatus();
+  // The rate each tile shows right now (base rate where the boost is paused).
+  const shown = (id: string) => displayRate(id, pool && pool !== "unavailable" ? pool.boostCovered?.[id] : undefined).rate;
   const searchId = useId();
   const chips = useMemo<Filter[]>(() => ["All", ...CATEGORIES.filter((c) => CATALOGUE.some((i) => i.category === c))], []);
   const q = query.trim().toLowerCase();
   const matching = CATALOGUE.filter((i) => (filter === "All" || i.category === filter) && (!q || haystack(i).includes(q)));
   // Highest rate first; catalogue order within a rate (Array.prototype.sort is stable).
-  const items = byRate ? [...matching].sort((a, b) => fullRate(b.id) - fullRate(a.id)) : matching;
+  const items = byRate ? [...matching].sort((a, b) => shown(b.id) - shown(a.id)) : matching;
 
   return (
     <div className="flex flex-col gap-5">

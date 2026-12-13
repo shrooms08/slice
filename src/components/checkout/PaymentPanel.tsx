@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTokenAmount } from "@/lib/format";
 import { solscanTxUrl } from "@/lib/payment";
 import type { FulfilState } from "./useFulfil";
 import type { PaymentState } from "./usePayment";
@@ -10,13 +11,15 @@ type Props = {
   payLabel: string;
   /** "≈ 1.3853 SOL" for the selected token, before the final price. */
   estimate: string | null;
+  /** The same estimate unrounded, shown as a tooltip. */
+  estimateExact?: string | null;
   onPay: () => void;
   onRecheck: () => void;
   fulfil: FulfilState;
   onRetryFulfil: () => void;
 };
 
-function exactAmount(amount: number, decimals: number): string {
+export function exactAmount(amount: number, decimals: number): string {
   return amount.toLocaleString("en-US", { maximumFractionDigits: Math.min(Math.max(decimals, 2), 12) });
 }
 
@@ -44,38 +47,51 @@ function Steps({ fill, label }: { fill: [number, number, number]; label: string 
   );
 }
 
-function Busy({ label, value, text, icon = "spinner" }: { label: string; value: string; text: string; icon?: "spinner" | "dot" }) {
+/**
+ * The amount and the action on one row. The amount keeps its width (the full value in a tooltip);
+ * the action fills the rest but never gets narrower than its label. When both cannot fit, the row
+ * wraps: amount above, the action full width below. Nothing is ever clipped by the panel.
+ */
+function PayRow({ label, value, title, children }: { label: string; value: string; title?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-3">
-      <div className="flex flex-none flex-col gap-0.5 pl-2">
-        <span className="text-[12.5px] text-[var(--grey-300)]">{label}</span>
-        <span className="tnum text-[17px] font-semibold whitespace-nowrap">{value}</span>
+    <div className="pay-row">
+      <div className="pay-amount">
+        <span className="pay-amount-label">{label}</span>
+        <span className="pay-amount-value tnum" title={title}>
+          {value}
+        </span>
       </div>
-      <div className="pay-busy payment-status">
-        {icon === "spinner" ? <span className="spinner" aria-hidden /> : <span className="wallet-dot" aria-hidden />}
-        <span>{text}</span>
-      </div>
+      {children}
     </div>
   );
 }
 
+function Busy({ label, value, title, text, icon = "spinner" }: { label: string; value: string; title?: string; text: string; icon?: "spinner" | "dot" }) {
+  return (
+    <PayRow label={label} value={value} title={title}>
+      <div className="pay-busy payment-status">
+        {icon === "spinner" ? <span className="spinner" aria-hidden /> : <span className="wallet-dot" aria-hidden />}
+        <span>{text}</span>
+      </div>
+    </PayRow>
+  );
+}
+
 /** The pay panel: one state at a time (idle, quoting, approve, confirming, paid, error). */
-export function PaymentPanel({ state, canPay, payLabel, estimate, onPay, onRecheck, fulfil, onRetryFulfil }: Props) {
+export function PaymentPanel({ state, canPay, payLabel, estimate, estimateExact, onPay, onRecheck, fulfil, onRetryFulfil }: Props) {
   const prep = "prep" in state ? state.prep : null;
   const amount = prep ? `${exactAmount(prep.pay.amount, prep.pay.decimals)} ${prep.pay.symbol}` : "";
+  // Shown rounded to about six significant digits; the exact amount is the tooltip.
+  const shortAmount = prep ? `${formatTokenAmount(prep.pay.amount)} ${prep.pay.symbol}` : "";
 
   return (
     <section className="payment-panel pay grain" aria-live="polite">
       {state.step === "idle" && (
-        <div className="flex items-center gap-3">
-          <div className="flex flex-none flex-col gap-0.5 pl-2">
-            <span className="text-[12.5px] text-[var(--grey-300)]">You pay</span>
-            <span className="tnum text-[17px] font-semibold whitespace-nowrap">{estimate ? `≈ ${estimate}` : "–"}</span>
-          </div>
-          <button type="button" onClick={onPay} disabled={!canPay} className="pay-button btn btn-primary flex-1">
+        <PayRow label="You pay" value={estimate ? `≈ ${estimate}` : "–"} title={estimateExact ? `≈ ${estimateExact}` : undefined}>
+          <button type="button" onClick={onPay} disabled={!canPay} className="pay-button btn btn-primary">
             {payLabel}
           </button>
-        </div>
+        </PayRow>
       )}
 
       {state.step === "preparing" && (
@@ -89,14 +105,14 @@ export function PaymentPanel({ state, canPay, payLabel, estimate, onPay, onReche
         <>
           <Steps fill={[1, 0.6, 0]} label="Approve" />
           {state.note && <p className="payment-note px-2 text-[13.5px] text-[var(--grey-200)]">{state.note}</p>}
-          <Busy label="You pay" value={amount} text="Approve the payment in your wallet" icon="dot" />
+          <Busy label="You pay" value={shortAmount} title={amount} text="Approve the payment in your wallet" icon="dot" />
         </>
       )}
 
       {state.step === "confirming" && (
         <>
           <Steps fill={[1, 1, 0.6]} label="Confirm" />
-          <Busy label="You paid" value={amount} text="Confirming payment" />
+          <Busy label="You paid" value={shortAmount} title={amount} text="Confirming payment" />
         </>
       )}
 

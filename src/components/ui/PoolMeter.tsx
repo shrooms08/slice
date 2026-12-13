@@ -1,6 +1,7 @@
 "use client";
 
-import { poolData, usePool, type PoolState } from "./usePool";
+import { poolData, type PoolState } from "./usePool";
+import { usePoolStatus } from "./poolStatus";
 
 /** "Launch boost pool: 82% left" and a thin bar. Percent only. Same height while loading. */
 export function PoolMeter({ pool, className = "" }: { pool: PoolState; className?: string }) {
@@ -18,7 +19,7 @@ export function PoolMeter({ pool, className = "" }: { pool: PoolState; className
   );
 }
 
-/** The meter, reading the pool itself (Home). */
+/** The meter on the shared pool status (Home: the same read the tiles use). */
 export function LivePoolMeter({ className = "" }: { className?: string }) {
-  return <PoolMeter pool={usePool()} className={className} />;
+  return <PoolMeter pool={usePoolStatus()} className={className} />;
 }

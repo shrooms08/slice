@@ -1382,6 +1382,45 @@ a.ticket:focus-visible {
 .pay::before {
   opacity: 0.16;
 }
+/* Amount and action share a row and wrap rather than overflow (see PayRow). The panel is a size
+   container so the amount can scale down a little in a narrow panel. */
+.pay {
+  container-type: inline-size;
+}
+.pay-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+.pay-amount {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 8px;
+}
+.pay-amount-label {
+  font-size: 12.5px;
+  color: var(--grey-300);
+}
+.pay-amount-value {
+  font-size: clamp(15px, 4.6cqi, 17px);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* At least as wide as its label; on its own line it takes the full width. */
+.pay-row > .pay-button {
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+.pay-row > .pay-busy {
+  flex: 1 1 220px;
+}
 /* Backdrop blur only where the pay panel is the bottom bar (phones). On wider screens it sits in
    the layout on a dark panel, 92% opaque, where the blur is not visible: no blur there. */
 @media (min-width: 720px) {
@@ -1568,6 +1607,18 @@ html[data-hidden] *::after {
   border-radius: 28px;
   border: 1px solid rgba(236, 235, 231, 0.06);
   background: rgba(236, 235, 231, 0.025);
+}
+/* A brand whose launch boost the pool can no longer cover: its tile shows the base rate and this. */
+.boost-paused {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(11, 11, 12, 0.18);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-3);
+  white-space: nowrap;
+  vertical-align: 1px;
 }
 /* Launch boost pool meter: a line of text and a thin bar (same look as the pay progress). */
 .pool-meter {
@@ -2072,6 +2123,12 @@ a.ticket:focus-visible {
 }
 .float-tag-short {
   color: rgba(236, 235, 231, 0.72);
+}
+.float-tag-paused {
+  display: block;
+  margin-top: 2px;
+  font-size: 8.5px;
+  color: rgba(236, 235, 231, 0.55);
 }
 .float-tag-long {
   top: -3px;

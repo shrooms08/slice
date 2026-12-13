@@ -21,7 +21,7 @@ import { objectLabel } from "@/components/shop/ShopTicket";
 import { OpenInWallet } from "./OpenInWallet";
 import { PackagePicker } from "./PackagePicker";
 import { PayWithList } from "./PayWithList";
-import { PaymentPanel } from "./PaymentPanel";
+import { exactAmount, PaymentPanel } from "./PaymentPanel";
 import { buildRows, type Charge, type PayRow } from "./rows";
 import { useFulfil } from "./useFulfil";
 import { isPaymentLocked, usePayment } from "./usePayment";
@@ -106,6 +106,7 @@ export function Checkout({ item, testPriceUsd, header }: Props) {
       canPay={!!selectedRow}
       payLabel={selectedRow ? `Pay with ${selectedRow.symbol}` : "Choose a token"}
       estimate={selectedRow ? `${formatTokenAmount(selectedRow.cost)} ${selectedRow.symbol}` : null}
+      estimateExact={selectedRow ? `${exactAmount(selectedRow.cost, selectedRow.decimals)} ${selectedRow.symbol}` : null}
       onPay={() => selectedRow && payment.pay({ item: item.id, package: packageValue, mint: selectedRow.mint })}
       onRecheck={payment.recheck}
       fulfil={order.state}
