@@ -2,7 +2,7 @@
 // accepts it back at verify time, so verify needs no database to know what was quoted.
 // Format: base64url(JSON payload) + "." + base64url(HMAC-SHA256(QUOTE_SIGNING_SECRET, payload part)).
 import "server-only";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { quoteSigningSecret } from "@/lib/server/env";
 import { type QuoteCashback, validQuoteCashback } from "@/lib/orders/rate";
 
@@ -41,9 +41,7 @@ function mac(payloadPart: string): Buffer {
   return createHmac("sha256", quoteSigningSecret()).update(payloadPart).digest();
 }
 
-export function newReferenceId(): string {
-  return b64url(randomBytes(12));
-}
+export { newReferenceId } from "@/lib/reference-id";
 
 /** The memo written into the payment transaction for a reference id. */
 export { memoFor } from "@/lib/payment-verdict";

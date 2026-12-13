@@ -16,6 +16,7 @@ import { boostLedger } from "@/lib/server/boost";
 import { quoteCashback as quoteBoost } from "@/lib/orders/boost";
 import { QUOTE_TTL_MS, TEST_PRICE_USD, USDC_DECIMALS, USDC_MINT } from "@/lib/payment";
 import { rawToUi, uiToRaw, usdToUsdcRaw } from "@/lib/units";
+import { withinSafeSize } from "@/lib/tx-limits";
 import { shortenAddress } from "@/lib/format";
 import { eurPerUsd, getCoinPrices, getOnchainPrices, getTokenInfo, SOL_COIN_ID, WRAPPED_SOL_MINT } from "@/lib/server/coingecko";
 import { isTestMode, sliceWalletAddress } from "@/lib/server/env";
@@ -39,7 +40,7 @@ import {
   createAtaIdempotentIx,
   fromJupiter,
   lookupTables,
-  MAX_TX_BYTES,
+  finalizeTransaction,
   MEMO_PROGRAM_ID,
   memoIx,
   recentPriorityFee,
@@ -230,7 +231,9 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
             alts: swapAlts,
           }),
         );
-        if (b.bytes <= MAX_TX_BYTES) {
+        // Clear headroom under the 1232-byte limit (room for wallet-added instructions); a route
+        // that comes close is replaced by a smaller one (fewer accounts) instead.
+        if (withinSafeSize(b.bytes)) {
           attempt = { built: b, swap, alts: swapAlts };
           break;
         }
@@ -261,18 +264,24 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
   const solRequirement = await requirementForTransaction(built.transaction, alts, payer);
   await assertSolRequirement(payer, input, payRaw, solRequirement);
 
-  console.log(
-    `[pay/prepare] ref=${refId} payer=${shortenAddress(payer.toBase58())} pay=${payRaw} raw ${input.symbol} usdcDue=${usdcDueRaw} ` +
-      `route=${route.kind} blockhash=${built.blockhash.slice(0, 8)}… lastValidBlockHeight=${built.lastValidBlockHeight} ` +
-      `cu=${built.computeUnitLimit}@${built.computeUnitPrice}µL priorityFee=${built.priorityFeeLamports} lamports ` +
-      `solRequirement=${solRequirement.total} lamports`,
-  );
+  if (!withinSafeSize(built.bytes)) throw new PaymentError("transaction_too_large", "This payment is too large for one transaction.");
 
   const now = Date.now();
   const exp = now + QUOTE_TTL_MS;
   // Cashback rate, locked into this quote: the base rate, plus the boost when the pool covers all
   // of it and this wallet is under its monthly cap. The boost is held under the quote id now.
   const cb = await quoteCashback(item.id, refId, payer.toBase58(), usdDue, exp);
+
+  // Last, after every other step: a fresh blockhash and a simulation of the exact bytes the wallet
+  // will be asked to sign (Phantom shows a warning when it cannot simulate a transaction).
+  const final = await simulateOrExplain(() => finalizeTransaction(built));
+
+  console.log(
+    `[pay/prepare] ref=${refId} payer=${shortenAddress(payer.toBase58())} pay=${payRaw} raw ${input.symbol} usdcDue=${usdcDueRaw} ` +
+      `route=${route.kind} bytes=${final.bytes} blockhash=${final.blockhash.slice(0, 8)}… lastValidBlockHeight=${final.lastValidBlockHeight} ` +
+      `cu=${final.computeUnitLimit}@${final.computeUnitPrice}µL (used ${final.finalUnitsConsumed}) loadedData<=${final.loadedAccountsDataLimit} ` +
+      `priorityFee=${final.priorityFeeLamports} lamports solRequirement=${solRequirement.total} lamports`,
+  );
   const ref: QuoteReference = {
     v: 1,
     id: refId,
@@ -284,8 +293,8 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
     payRaw: payRaw.toString(),
     testMode,
     env: deploymentEnv(),
-    blockhash: built.blockhash,
-    lastValidBlockHeight: built.lastValidBlockHeight,
+    blockhash: final.blockhash,
+    lastValidBlockHeight: final.lastValidBlockHeight,
     iat: now,
     exp,
     cb,
@@ -294,9 +303,9 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
   return {
     reference: signReference(ref),
     expiresAt: new Date(ref.exp).toISOString(),
-    transaction: Buffer.from(built.transaction.serialize()).toString("base64"),
-    blockhash: built.blockhash,
-    lastValidBlockHeight: built.lastValidBlockHeight,
+    transaction: Buffer.from(final.transaction.serialize()).toString("base64"),
+    blockhash: final.blockhash,
+    lastValidBlockHeight: final.lastValidBlockHeight,
     pay: {
       mint,
       symbol: input.symbol,
@@ -355,7 +364,7 @@ async function assertSolRequirement(payer: PublicKey, input: InputToken, payRaw:
   );
 }
 
-async function simulateOrExplain(run: () => Promise<BuiltTransaction>): Promise<BuiltTransaction> {
+async function simulateOrExplain<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (e) {

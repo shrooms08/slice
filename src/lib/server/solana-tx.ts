@@ -10,13 +10,18 @@ import {
   VersionedTransaction,
 } from "@solana/web3.js";
 import { cappedComputeUnitPrice, priorityFeeLamports } from "@/lib/fee-requirement";
+import {
+  computeUnitLimitFor,
+  CU_LIMIT_MAX,
+  loadedAccountsDataLimitFor,
+  loadedAccountsDataSizeLimitData,
+} from "@/lib/tx-limits";
 import type { JupiterInstruction } from "@/lib/server/jupiter";
 import { rpc, TOKEN_PROGRAM_ID } from "@/lib/server/solana-balances";
 
 export const ASSOCIATED_TOKEN_PROGRAM_ID = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 export const MEMO_PROGRAM_ID = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
-export const MAX_TX_BYTES = 1232;
-const CU_LIMIT_MAX = 1_400_000;
+export { MAX_TX_BYTES, SAFE_TX_BYTES } from "@/lib/tx-limits";
 
 /** Associated token account address for an owner and mint. */
 export function associatedTokenAddress(owner: PublicKey, mint: PublicKey, tokenProgram = TOKEN_PROGRAM_ID): PublicKey {
@@ -127,17 +132,35 @@ function compile(
   return new VersionedTransaction(message);
 }
 
+/**
+ * A payment transaction checked in simulation but not yet ready to sign: its instructions, limits
+ * and size are final; its blockhash is a placeholder. finalizeTransaction turns it into the
+ * transaction handed to the wallet.
+ */
 export type BuiltTransaction = {
+  feePayer: PublicKey;
+  /** Compute budget instructions first, then the payment's own instructions. */
+  instructions: TransactionInstruction[];
+  alts: AddressLookupTableAccount[];
+  /** Compiled with the placeholder blockhash: right size and instructions, not for signing. */
   transaction: VersionedTransaction;
-  blockhash: string;
-  lastValidBlockHeight: number;
   unitsConsumed: number;
   computeUnitLimit: number;
   /** Compute unit price set on the transaction, micro-lamports. */
   computeUnitPrice: number;
   /** computeUnitLimit * computeUnitPrice, in lamports: at most PRIORITY_FEE_CAP_LAMPORTS. */
   priorityFeeLamports: number;
+  /** SetLoadedAccountsDataSizeLimit value, from the simulated loaded account data. */
+  loadedAccountsDataLimit: number;
   bytes: number;
+};
+
+/** The transaction the wallet signs: fresh blockhash, simulated as these exact bytes. */
+export type FinalTransaction = BuiltTransaction & {
+  blockhash: string;
+  lastValidBlockHeight: number;
+  /** Units the final simulation consumed. */
+  finalUnitsConsumed: number;
 };
 
 /** Writable accounts of a set of instructions: what a priority fee competes for. */
@@ -161,12 +184,26 @@ export async function recentPriorityFee(accounts: PublicKey[]): Promise<number> 
 // Placeholder blockhash for the simulation probe: simulation replaces it with a recent one.
 const PROBE_BLOCKHASH = "11111111111111111111111111111111";
 
+/** Turns a failed simulation into a SimulationError with a plain message. */
+function simulationError(err: unknown, logs: string[]): SimulationError {
+  const text = `${JSON.stringify(err)} ${logs.join(" ")}`;
+  // Token program error 0x1 is InsufficientFunds; the runtime reports lamport shortfalls in words.
+  if (/insufficient (funds|lamports)|custom program error: 0x1\b|AccountNotFound/i.test(text)) {
+    return new SimulationError("Your wallet does not have enough to cover this payment and its network fee.", "insufficient_balance", logs);
+  }
+  if (/slippage|0x1771|0x1789|ExceededSlippage/i.test(text)) {
+    return new SimulationError("The price moved while preparing your payment.", "price_moved", logs);
+  }
+  return new SimulationError("The payment transaction failed in simulation.", "simulation_failed", logs);
+}
+
 /**
- * Builds an unsigned v0 transaction, simulates it (no signature needed) to size the compute
- * limit, then builds the final transaction with that limit, a priority fee from current network
- * conditions (capped at PRIORITY_FEE_CAP_LAMPORTS in total), and a blockhash fetched last, right
- * before it is returned, so it is as fresh as possible when the user signs. Throws SimulationError
- * if the simulation fails, so a transaction that would fail is never handed to the user.
+ * Builds an unsigned v0 transaction and simulates it (no signature needed) to size its limits:
+ * the compute unit limit and the loaded account data limit, each from what the simulation used
+ * plus a margin and room for instructions a wallet may add while signing; a priority fee from
+ * current network conditions (capped at PRIORITY_FEE_CAP_LAMPORTS in total). Throws
+ * SimulationError if the simulation fails, so a transaction that would fail is never handed to
+ * the user. The result still needs finalizeTransaction (fresh blockhash, final simulation).
  */
 export async function buildAndSimulate(opts: {
   feePayer: PublicKey;
@@ -188,42 +225,58 @@ export async function buildAndSimulate(opts: {
     alts,
   );
   const sim = await rpc().simulateTransaction(probe, { sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed" });
-  if (sim.value.err) {
-    const logs = sim.value.logs ?? [];
-    const text = `${JSON.stringify(sim.value.err)} ${logs.join(" ")}`;
-    // Token program error 0x1 is InsufficientFunds; the runtime reports lamport shortfalls in words.
-    if (/insufficient (funds|lamports)|custom program error: 0x1\b|AccountNotFound/i.test(text)) {
-      throw new SimulationError("Your wallet does not have enough to cover this payment and its network fee.", "insufficient_balance", logs);
-    }
-    if (/slippage|0x1771|0x1789|ExceededSlippage/i.test(text)) {
-      throw new SimulationError("The price moved while preparing your payment.", "price_moved", logs);
-    }
-    throw new SimulationError("The payment transaction failed in simulation.", "simulation_failed", logs);
-  }
+  if (sim.value.err) throw simulationError(sim.value.err, sim.value.logs ?? []);
   const unitsConsumed = sim.value.unitsConsumed ?? 0;
-  const computeUnitLimit = unitsConsumed ? Math.min(Math.ceil(unitsConsumed * 1.2) + 1_000, CU_LIMIT_MAX) : CU_LIMIT_MAX;
+  const loadedBytes = (sim.value as { loadedAccountsDataSize?: number }).loadedAccountsDataSize;
+  const computeUnitLimit = computeUnitLimitFor(unitsConsumed);
   const computeUnitPrice = cappedComputeUnitPrice(opts.priceSuggestions, computeUnitLimit);
-
-  // Fetched last, so the user signs the freshest possible blockhash.
-  const { blockhash, lastValidBlockHeight } = await rpc().getLatestBlockhash("confirmed");
-  const transaction = compile(
-    opts.feePayer,
-    blockhash,
-    [
-      ComputeBudgetProgram.setComputeUnitLimit({ units: computeUnitLimit }),
-      ComputeBudgetProgram.setComputeUnitPrice({ microLamports: computeUnitPrice }),
-      ...opts.instructions,
-    ],
-    alts,
-  );
+  const loadedAccountsDataLimit = loadedAccountsDataLimitFor(loadedBytes);
+  const instructions = [
+    ComputeBudgetProgram.setComputeUnitLimit({ units: computeUnitLimit }),
+    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: computeUnitPrice }),
+    new TransactionInstruction({ programId: ComputeBudgetProgram.programId, keys: [], data: Buffer.from(loadedAccountsDataSizeLimitData(loadedAccountsDataLimit)) }),
+    ...opts.instructions,
+  ];
+  const transaction = compile(opts.feePayer, PROBE_BLOCKHASH, instructions, alts);
   return {
+    feePayer: opts.feePayer,
+    instructions,
+    alts,
     transaction,
-    blockhash,
-    lastValidBlockHeight,
     unitsConsumed,
     computeUnitLimit,
     computeUnitPrice,
     priorityFeeLamports: priorityFeeLamports(computeUnitLimit, computeUnitPrice),
+    loadedAccountsDataLimit,
+    bytes: transaction.serialize().length,
+  };
+}
+
+/**
+ * The last step before the wallet: fetches the freshest blockhash, compiles the final transaction
+ * and simulates those exact bytes (sigVerify false, its own blockhash, its own limits), as the
+ * wallet will. Throws SimulationError if it would fail.
+ */
+export async function finalizeTransaction(built: BuiltTransaction): Promise<FinalTransaction> {
+  const { blockhash, lastValidBlockHeight } = await rpc().getLatestBlockhash("confirmed");
+  const transaction = compile(built.feePayer, blockhash, built.instructions, built.alts);
+  const simulate = (replaceRecentBlockhash: boolean) =>
+    rpc().simulateTransaction(transaction, { sigVerify: false, replaceRecentBlockhash, commitment: "confirmed" });
+  let sim = await simulate(false);
+  // A load-balanced RPC node a moment behind may not know the blockhash yet: ask once more, then
+  // check the transaction itself on a recent blockhash.
+  if (JSON.stringify(sim.value.err ?? "").includes("BlockhashNotFound")) {
+    await new Promise((r) => setTimeout(r, 400));
+    sim = await simulate(false);
+    if (JSON.stringify(sim.value.err ?? "").includes("BlockhashNotFound")) sim = await simulate(true);
+  }
+  if (sim.value.err) throw simulationError(sim.value.err, sim.value.logs ?? []);
+  return {
+    ...built,
+    transaction,
+    blockhash,
+    lastValidBlockHeight,
+    finalUnitsConsumed: sim.value.unitsConsumed ?? 0,
     bytes: transaction.serialize().length,
   };
 }
