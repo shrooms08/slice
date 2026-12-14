@@ -58,7 +58,7 @@ const SIZING_MARGIN = 0.005;
 const MAX_OVERPAY = 0.02;
 const MAX_SIZING_ATTEMPTS = 3;
 /** Leave room for Slice's own instructions (compute limit, account creation, memo). */
-const SWAP_MAX_BYTES = [900, 750];
+export const SWAP_MAX_BYTES = [900, 750];
 
 export class PaymentError extends Error {
   constructor(
@@ -79,9 +79,9 @@ export class PaymentError extends Error {
   }
 }
 
-type InputToken = { mint: string; symbol: string; decimals: number; uiMultiplier: number; usdPerUi: number | null; isSol: boolean };
+export type InputToken = { mint: string; symbol: string; decimals: number; uiMultiplier: number; usdPerUi: number | null; isSol: boolean };
 
-async function describeInput(mint: string): Promise<InputToken> {
+export async function describeInput(mint: string): Promise<InputToken> {
   if (mint === WRAPPED_SOL_MINT) {
     const coins = await getCoinPrices();
     return { mint, symbol: "SOL", decimals: 9, uiMultiplier: 1, usdPerUi: coins.prices[SOL_COIN_ID].usd, isSol: true };
@@ -104,7 +104,7 @@ async function describeInput(mint: string): Promise<InputToken> {
 }
 
 /** Raw balance the payer holds of a mint (native lamports for SOL). */
-async function payerBalanceRaw(payer: PublicKey, input: InputToken): Promise<bigint> {
+export async function payerBalanceRaw(payer: PublicKey, input: InputToken): Promise<bigint> {
   if (input.isSol) return BigInt(await rpc().getBalance(payer, "confirmed"));
   const { value } = await rpc().getParsedTokenAccountsByOwner(payer, { mint: new PublicKey(input.mint) }, "confirmed");
   return value.reduce((sum, a) => sum + BigInt(a.account.data.parsed?.info?.tokenAmount?.amount ?? "0"), 0n);
@@ -115,7 +115,7 @@ async function payerBalanceRaw(payer: PublicKey, input: InputToken): Promise<big
  * overpaying by more than MAX_OVERPAY. Jupiter's swap fails onchain below that minimum, so the
  * delivered amount can never be short.
  */
-async function sizeSwap(
+export async function sizeSwap(
   input: InputToken,
   usdDue: number,
   usdcDueRaw: bigint,

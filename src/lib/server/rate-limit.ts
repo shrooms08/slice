@@ -12,6 +12,8 @@ export const LIMITS = {
   "order-fulfil": { limit: 60, windowSeconds: 60 },
   /** Home and Checkout read the boost pool (Checkout again when the amount or wallet changes). */
   pool: { limit: 60, windowSeconds: 60 },
+  /** /debug/phantom (TEST_MODE only): each build calls Jupiter, CoinGecko and the RPC. */
+  "debug-phantom": { limit: 30, windowSeconds: 60 },
 } as const;
 
 let redis: Redis | null = null;
