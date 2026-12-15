@@ -17,7 +17,7 @@ import { newReferenceId } from "@/lib/reference-id";
 import { withinSafeSize } from "@/lib/tx-limits";
 import { usdToUsdcRaw } from "@/lib/units";
 import { sliceWalletAddress } from "@/lib/server/env";
-import { describeInput, payerBalanceRaw, sizeSwap, SWAP_MAX_BYTES, type InputToken } from "@/lib/server/pay";
+import { buildPaymentTransaction, describeInput, payerBalanceRaw, sizeSwap, SWAP_MAX_BYTES, toPaymentError, type InputToken } from "@/lib/server/pay";
 import { rpc } from "@/lib/server/solana-balances";
 import {
   accountExists,
@@ -27,6 +27,7 @@ import {
   fromJupiter,
   lookupTables,
   memoIx,
+  MEMO_PROGRAM_ID,
   recentPriorityFee,
   SimulationError,
   transferCheckedIx,
@@ -125,26 +126,33 @@ export async function buildDebugVariant(variant: DebugVariantId, mint: string, p
   const payUsdc = transferCheckedIx(payerUsdc, USDC, sliceUsdc, payer, usdcDueRaw, USDC_DECIMALS);
   if ((variant === "D" || variant === "G") && isUsdc) return { ...base, buildable: false, reason: "Pick a token other than USDC: this variant swaps into USDC." };
 
-  // As /api/pay/prepare: ask Jupiter for a route of at most 900 bytes, then 750, and keep the first
-  // transaction within the 1032-byte safe size.
-  const assemble = async (maxBytes: number): Promise<{ instructions: TransactionInstruction[]; alts: AddressLookupTableAccount[]; suggestions: number[] }> => {
-    if (variant === "C" || ((variant === "A" || variant === "E" || variant === "F") && isUsdc)) {
-      return { instructions: [...createSliceUsdc, payUsdc, ...(variant === "E" ? [] : [memo])], alts: [], suggestions: [] };
-    }
-    if (variant === "D" || variant === "G") {
-      const s = await swapTo(input, usdcDueRaw, payer, payerUsdc, maxBytes);
-      const ownAta = createAtaIdempotentIx(payer, payerUsdc, payer, USDC);
-      return { instructions: variant === "D" ? [ownAta, ...createSliceUsdc, ...s.ixs, payUsdc, memo] : [ownAta, ...s.ixs], alts: s.alts, suggestions: [recommendedComputeUnitPrice(s.swap)] };
-    }
-    const s = await swapTo(input, usdcDueRaw, payer, sliceUsdc, maxBytes);
-    return { instructions: [...createSliceUsdc, ...s.ixs, ...(variant === "E" ? [] : [memo])], alts: s.alts, suggestions: [recommendedComputeUnitPrice(s.swap)] };
-  };
   if ((variant === "C" || isUsdc) && (await payerBalanceRaw(payer, await describeInput(USDC_MINT))) < usdcDueRaw) {
     return { ...base, buildable: false, reason: "This wallet does not hold $0.02 of USDC." };
   }
 
   let built: BuiltTransaction | null = null;
-  for (const maxBytes of SWAP_MAX_BYTES) {
+  if (variant === "A" || variant === "E" || variant === "F") {
+    // The production builder itself (buildPaymentTransaction), so A can never drift from what
+    // /api/pay/prepare builds. E and F change one thing on top of it.
+    try {
+      built = (await buildPaymentTransaction({ mint, payer, usdDue: TEST_PRICE_USD, usdcDueRaw, refId: newReferenceId() })).built;
+    } catch (e) {
+      const pe = toPaymentError(e);
+      if (pe) return { ...base, buildable: false, reason: `${pe.code}: ${pe.message}` };
+      throw e;
+    }
+    if (variant === "E") built = { ...built, instructions: built.instructions.filter((ix) => !ix.programId.equals(MEMO_PROGRAM_ID)) };
+  }
+
+  // C, D and G are assembled here (as /api/pay/prepare: a route of at most 900 bytes, then 750,
+  // keeping the first within the 1032-byte safe size), through the same buildAndSimulate.
+  const assemble = async (maxBytes: number): Promise<{ instructions: TransactionInstruction[]; alts: AddressLookupTableAccount[]; suggestions: number[] }> => {
+    if (variant === "C") return { instructions: [...createSliceUsdc, payUsdc, memo], alts: [], suggestions: [] };
+    const s = await swapTo(input, usdcDueRaw, payer, payerUsdc, maxBytes);
+    const ownAta = createAtaIdempotentIx(payer, payerUsdc, payer, USDC);
+    return { instructions: variant === "D" ? [ownAta, ...createSliceUsdc, ...s.ixs, payUsdc, memo] : [ownAta, ...s.ixs], alts: s.alts, suggestions: [recommendedComputeUnitPrice(s.swap)] };
+  };
+  for (const maxBytes of built ? [] : SWAP_MAX_BYTES) {
     const { instructions, alts, suggestions } = await assemble(maxBytes);
     try {
       const rpcFee = await recentPriorityFee(writableAccounts(instructions));
@@ -157,7 +165,7 @@ export async function buildDebugVariant(variant: DebugVariantId, mint: string, p
   }
   if (!built) throw new Error("No transaction was built.");
   if (variant === "F") {
-    // Previous limits: no SetLoadedAccountsDataSizeLimit, compute limit = used x 1.2 + 1,000.
+    // The tight-limit control: no SetLoadedAccountsDataSizeLimit, compute limit = used x 1.2 + 1,000.
     const previousLimit = Math.min(Math.ceil(built.unitsConsumed * 1.2) + 1_000, 1_400_000);
     const isBudget = (ix: TransactionInstruction, op: number) => ix.programId.equals(ComputeBudgetProgram.programId) && ix.data[0] === op;
     built = {

@@ -18,23 +18,33 @@ export const REFERENCE_ID_LENGTH = 16;
 export const MEMO_BYTES = "slice:".length + REFERENCE_ID_LENGTH;
 
 export const CU_LIMIT_MAX = 1_400_000;
-/** Compute units left over for instructions a wallet adds while signing (guard assertions). */
-export const WALLET_CU_HEADROOM = 30_000;
+/**
+ * Compute units left over for instructions a wallet adds while signing. Phantom simulates with its
+ * own guard instructions added; tested on /debug/phantom, tight limits (light SOL payments, and the
+ * previous used x 1.2 + 31,000) were blocked as "could be malicious", so the headroom is generous.
+ */
+export const WALLET_CU_HEADROOM = 150_000;
 /** The runtime's default and maximum loaded account data per transaction: 64 MiB. */
 export const MAX_LOADED_ACCOUNTS_DATA_BYTES = 64 * 1024 * 1024;
 /** Loaded account data left over for wallet-added instructions (their program and accounts). */
-export const WALLET_LOADED_DATA_HEADROOM = 2 * 1024 * 1024;
+export const WALLET_LOADED_DATA_HEADROOM = 8 * 1024 * 1024;
+/** The loaded account data limit is never set below this. */
+export const MIN_LOADED_ACCOUNTS_DATA_BYTES = 16 * 1024 * 1024;
 
-/** Compute unit limit from the simulated units: 20% + 1,000 margin, plus wallet headroom, capped. */
+/** Compute unit limit from the simulated units: x 1.3 plus 150,000 units of wallet headroom, capped. */
 export function computeUnitLimitFor(unitsConsumed: number): number {
   if (!(unitsConsumed > 0)) return CU_LIMIT_MAX;
-  return Math.min(Math.ceil(unitsConsumed * 1.2) + 1_000 + WALLET_CU_HEADROOM, CU_LIMIT_MAX);
+  return Math.min(Math.ceil(unitsConsumed * 1.3) + WALLET_CU_HEADROOM, CU_LIMIT_MAX);
 }
 
-/** Loaded account data limit from the simulation: 25% margin, plus wallet headroom, capped at 64 MiB. */
+/**
+ * Loaded account data limit, still set explicitly but generously: the larger of 16 MiB and the
+ * simulated bytes x 1.5 plus 8 MiB, capped at the 64 MiB network maximum.
+ */
 export function loadedAccountsDataLimitFor(loadedBytes: number | undefined): number {
   if (!loadedBytes || !(loadedBytes > 0)) return MAX_LOADED_ACCOUNTS_DATA_BYTES;
-  return Math.min(Math.ceil(loadedBytes * 1.25) + WALLET_LOADED_DATA_HEADROOM, MAX_LOADED_ACCOUNTS_DATA_BYTES);
+  const wanted = Math.max(MIN_LOADED_ACCOUNTS_DATA_BYTES, Math.ceil(loadedBytes * 1.5) + WALLET_LOADED_DATA_HEADROOM);
+  return Math.min(wanted, MAX_LOADED_ACCOUNTS_DATA_BYTES);
 }
 
 /** ComputeBudget instruction 4, SetLoadedAccountsDataSizeLimit(u32): its data bytes. */

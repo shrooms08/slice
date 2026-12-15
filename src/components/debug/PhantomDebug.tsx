@@ -8,12 +8,21 @@ import { browser } from "react-dom";
 import { VersionedTransaction } from "@solana/web3.js";
 import { useWallet } from "@solana/wallet-adapter-react";
 import type { WalletTokensResponse } from "@/lib/api-types";
-import { DEBUG_VARIANTS, type DebugVariantId, type DebugVariantResult } from "@/lib/debug-phantom";
+import { DEBUG_VARIANTS, diffInstructions, type DebugVariantId, type DebugVariantResult, type IxFingerprint, type WalletDiff } from "@/lib/debug-phantom";
 import { ConnectWalletButton } from "@/components/wallet/ConnectWalletButton";
 
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
-type Outcome = { kind: "signed" } | { kind: "cancelled" } | { kind: "error"; message: string };
+type Changes = { diff: WalletDiff; bytes: [number, number]; blockhashChanged: boolean; lookups: [number, number]; signatures: [number, number] };
+type Outcome = { kind: "signed"; changes: Changes } | { kind: "cancelled" } | { kind: "error"; message: string };
+
+const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+/** Instructions of a v0 transaction by program id and data (program ids are always static keys). */
+function fingerprint(tx: VersionedTransaction): IxFingerprint[] {
+  const keys = tx.message.staticAccountKeys;
+  return tx.message.compiledInstructions.map((ix) => ({ program: keys[ix.programIdIndex].toBase58(), data: hex(ix.data), accounts: ix.accountKeyIndexes.length }));
+}
+const signedCount = (tx: VersionedTransaction) => tx.signatures.filter((sig) => sig.some((b) => b !== 0)).length;
 
 function fromBase64(s: string): Uint8Array {
   const bin = atob(s);
@@ -64,12 +73,23 @@ export function PhantomDebug() {
     }
   };
 
-  /** Asks the wallet to sign, then throws the signed transaction away. */
+  /**
+   * Asks the wallet to sign, compares what it returns with what we built (locally), then throws the
+   * signed transaction away.
+   */
   const signOnly = async (variant: DebugVariantId, base64: string) => {
     if (!signTransaction) return setOutcomes((o) => ({ ...o, [variant]: { kind: "error", message: "This wallet cannot sign transactions on their own." } }));
     try {
-      await signTransaction(VersionedTransaction.deserialize(fromBase64(base64)));
-      setOutcomes((o) => ({ ...o, [variant]: { kind: "signed" } }));
+      const ours = VersionedTransaction.deserialize(fromBase64(base64));
+      const theirs = await signTransaction(VersionedTransaction.deserialize(fromBase64(base64)));
+      const changes: Changes = {
+        diff: diffInstructions(fingerprint(ours), fingerprint(theirs)),
+        bytes: [ours.serialize().length, theirs.serialize().length],
+        blockhashChanged: ours.message.recentBlockhash !== theirs.message.recentBlockhash,
+        lookups: [ours.message.addressTableLookups.length, theirs.message.addressTableLookups.length],
+        signatures: [signedCount(ours), signedCount(theirs)],
+      };
+      setOutcomes((o) => ({ ...o, [variant]: { kind: "signed", changes } }));
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       const cancelled = /reject|denied|declin|cancel|closed/i.test(message);
@@ -156,12 +176,57 @@ export function PhantomDebug() {
                       )}
                     </div>
                   )}
+                  {outcome?.kind === "signed" && <WalletChanges changes={outcome.changes} />}
                 </div>
               )}
             </li>
           );
         })}
       </ol>
+    </div>
+  );
+}
+
+const n = (v: number | string | null) => (v == null ? "not set" : typeof v === "number" ? v.toLocaleString("en-US") : Number(v).toLocaleString("en-US"));
+const short = (program: string) => `${program.slice(0, 6)}…${program.slice(-4)}`;
+
+/** What the wallet changed between the transaction we built and the one it signed. */
+function WalletChanges({ changes: c }: { changes: Changes }) {
+  const { diff } = c;
+  const b = diff.budget;
+  const untouched = !diff.added.length && !diff.removed.length && !diff.changed.length && c.bytes[0] === c.bytes[1] && !c.blockhashChanged;
+  return (
+    <div className="mt-1 flex flex-col gap-1 rounded-2xl border border-white/10 p-3 text-[13px]">
+      <p className="font-semibold text-[var(--off-white)]">What the wallet changed</p>
+      {untouched ? (
+        <p className="body-dark">Nothing: the wallet returned our transaction unchanged and only added its signature.</p>
+      ) : (
+        <>
+          <p className="body-dark tnum">
+            Size {c.bytes[0]} → {c.bytes[1]} bytes · blockhash {c.blockhashChanged ? "replaced" : "unchanged"} · lookup tables {c.lookups[0]} → {c.lookups[1]} · signatures {c.signatures[0]} → {c.signatures[1]}
+          </p>
+          <p className="body-dark tnum">
+            Compute limit {n(b.before.computeUnitLimit)} → {n(b.after.computeUnitLimit)} · price {n(b.before.computeUnitPrice)} → {n(b.after.computeUnitPrice)} micro-lamports · loaded data limit{" "}
+            {n(b.before.loadedAccountsDataLimit)} → {n(b.after.loadedAccountsDataLimit)} bytes
+          </p>
+          {diff.added.map((ix, i) => (
+            <p key={`a${i}`} className="body-dark font-mono break-all">
+              + added: {ix.program} ({ix.accounts} accounts, data {ix.data.slice(0, 24)}
+              {ix.data.length > 24 ? "…" : ""})
+            </p>
+          ))}
+          {diff.changed.map((ix, i) => (
+            <p key={`c${i}`} className="body-dark font-mono break-all">
+              ~ changed: {short(ix.program)} data {ix.before.slice(0, 24)} → {ix.after.slice(0, 24)}
+            </p>
+          ))}
+          {diff.removed.map((ix, i) => (
+            <p key={`r${i}`} className="body-dark font-mono break-all">
+              − removed: {ix.program} (data {ix.data.slice(0, 24)})
+            </p>
+          ))}
+        </>
+      )}
     </div>
   );
 }

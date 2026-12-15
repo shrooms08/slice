@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { DEBUG_VARIANTS, debugAllowed, isDebugVariant } from "./debug-phantom.ts";
+import { budgetOf, DEBUG_VARIANTS, debugAllowed, diffInstructions, isDebugVariant, type IxFingerprint } from "./debug-phantom.ts";
 
 const SRC = new URL("..", import.meta.url).pathname; // src/
 const read = (p: string) => readFileSync(join(SRC, p), "utf8");
@@ -60,4 +60,35 @@ test("variants A to G, each with a label and a description; v1 is reported, not 
   assert.equal(isDebugVariant("B"), true);
   assert.equal(isDebugVariant("Z"), false);
   assert.match(code("lib/server/debug-phantom.ts"), /if \(variant === "B"\) return \{ \.\.\.base, buildable: false, reason: V1_UNAVAILABLE \}/);
+});
+
+test("variant A is built by the production builder itself (it cannot drift from checkout)", () => {
+  const builder = code("lib/server/debug-phantom.ts");
+  assert.match(builder, /if \(variant === "A" \|\| variant === "E" \|\| variant === "F"\) \{[\s\S]*?await buildPaymentTransaction\(/);
+  assert.match(code("lib/server/pay.ts"), /await buildPaymentTransaction\(\{ mint, payer, usdDue, usdcDueRaw, refId \}\)/);
+});
+
+const CB = "ComputeBudget111111111111111111111111111111";
+const cuLimit = (n: number) => ({ program: CB, data: "02" + Buffer.from(Uint32Array.of(n).buffer).toString("hex"), accounts: 0 });
+const loaded = (n: number) => ({ program: CB, data: "04" + Buffer.from(Uint32Array.of(n).buffer).toString("hex"), accounts: 0 });
+const price = { program: CB, data: "03" + "a086010000000000", accounts: 0 }; // 100,000 micro-lamports
+const swap = { program: "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4", data: "e517cb977ae3ad2a", accounts: 26 };
+const memo = { program: "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr", data: "736c696365", accounts: 0 };
+
+test("what the wallet changed: nothing, an added guard instruction, a raised compute limit", () => {
+  const ours: IxFingerprint[] = [cuLimit(272_888), price, loaded(16_777_216), swap, memo];
+  assert.deepEqual(budgetOf(ours), { computeUnitLimit: 272_888, computeUnitPrice: "100000", loadedAccountsDataLimit: 16_777_216 });
+
+  const same = diffInstructions(ours, [...ours]);
+  assert.deepEqual([same.added, same.removed, same.changed], [[], [], []]);
+
+  const guard = { program: "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95", data: "0a00", accounts: 3 };
+  const theirs = [cuLimit(312_888), price, loaded(16_777_216), swap, memo, guard];
+  const d = diffInstructions(ours, theirs);
+  assert.deepEqual(d.added, [guard]);
+  assert.deepEqual(d.removed, []);
+  assert.equal(d.changed.length, 1);
+  assert.equal(d.changed[0].program, CB);
+  assert.equal(d.budget.before.computeUnitLimit, 272_888);
+  assert.equal(d.budget.after.computeUnitLimit, 312_888);
 });

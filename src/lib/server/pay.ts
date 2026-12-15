@@ -161,15 +161,22 @@ async function quoteCashback(itemId: string, refId: string, payer: string, usdDu
   }
 }
 
-export type PrepareInput = { item: CatalogueItem; packageValue: number; mint: string; payer: PublicKey };
+export type PaymentBuild = {
+  built: BuiltTransaction;
+  alts: AddressLookupTableAccount[];
+  payRaw: bigint;
+  route: PrepareResponse["route"];
+  createsSliceUsdcAccount: boolean;
+  input: InputToken;
+};
 
-export async function preparePayment({ item, packageValue, mint, payer }: PrepareInput): Promise<PrepareResponse> {
-  const testMode = isTestMode();
-  const coins = await getCoinPrices();
-  const { currency } = item.bitrefill;
-  const usdDue = testMode ? TEST_PRICE_USD : currency === "USD" ? packageValue : packageValue / eurPerUsd(coins);
-  const usdcDueRaw = usdToUsdcRaw(usdDue);
-
+/**
+ * Builds the payment transaction for a payer and pay token: the instructions (Slice's USDC account
+ * if missing, a USDC transfer or the Jupiter swap into Slice's USDC account, the memo), its limits
+ * and the probe simulation. Shared by /api/pay/prepare and /debug/phantom variant A, so the two can
+ * never drift apart. Not final yet: /api/pay/prepare passes it to finalizeTransaction last.
+ */
+export async function buildPaymentTransaction({ mint, payer, usdDue, usdcDueRaw, refId }: { mint: string; payer: PublicKey; usdDue: number; usdcDueRaw: bigint; refId: string }): Promise<PaymentBuild> {
   const slice = new PublicKey(sliceWalletAddress());
   const usdcMint = new PublicKey(USDC_MINT);
   const sliceUsdc = associatedTokenAddress(slice, usdcMint);
@@ -178,7 +185,6 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
     ? [createAtaIdempotentIx(payer, sliceUsdc, slice, usdcMint)]
     : [];
 
-  const refId = newReferenceId();
   const memo = memoIx(memoFor(refId));
   const input = await describeInput(mint);
 
@@ -258,6 +264,21 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
       venues: [...new Set(attempt.swap.routePlan.map((r) => r.swapInfo.label).filter((l): l is string => !!l))],
     };
   }
+
+  return { built, alts, payRaw, route, createsSliceUsdcAccount, input };
+}
+
+export type PrepareInput = { item: CatalogueItem; packageValue: number; mint: string; payer: PublicKey };
+
+export async function preparePayment({ item, packageValue, mint, payer }: PrepareInput): Promise<PrepareResponse> {
+  const testMode = isTestMode();
+  const coins = await getCoinPrices();
+  const { currency } = item.bitrefill;
+  const usdDue = testMode ? TEST_PRICE_USD : currency === "USD" ? packageValue : packageValue / eurPerUsd(coins);
+  const usdcDueRaw = usdToUsdcRaw(usdDue);
+
+  const refId = newReferenceId();
+  const { built, alts, payRaw, route, createsSliceUsdcAccount, input } = await buildPaymentTransaction({ mint, payer, usdDue, usdcDueRaw, refId });
 
   // SOL needed besides the amount paid, computed from this exact transaction. The simulation
   // above already passed; this adds the payer's rent-exempt minimum and the safety margin.
