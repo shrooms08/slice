@@ -1,6 +1,7 @@
 // Response shapes of Slice's own API routes. Shared by the routes and the screens.
 import type { CatalogueItem, Currency } from "@/lib/catalogue";
 import type { Requirement } from "@/lib/fee-requirement";
+import type { RouteHop, RoutingMode, RoutingReason } from "@/lib/swap-routing";
 
 /** A price in both currencies Slice sells in. */
 export type FiatPrice = { usd: number; eur: number };
@@ -139,6 +140,12 @@ export type PrepareResponse = {
         slippageBps: number;
         priceImpactPct: number;
         venues: string[];
+        /** Which routing built this swap: the conservative allow-list, or unrestricted as the fallback. */
+        routing: RoutingMode;
+        routingReason: RoutingReason;
+        /** Extra input the allow-list route cost over unrestricted routing (basis points), when both were quoted. */
+        extraCostBps: number | null;
+        hops: RouteHop[];
       };
   /** True when this transaction also creates Slice's USDC account (the payer funds its rent). */
   createsSliceUsdcAccount: boolean;

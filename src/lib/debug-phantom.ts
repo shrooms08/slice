@@ -1,9 +1,19 @@
 // /debug/phantom: transaction variants for checking what Phantom's approval screen shows. Portable
 // (shared by the API route, the page and the tests). The page only ever asks the wallet to SIGN;
 // it never sends or broadcasts anything, and the debug route creates no quote, hold or order.
+import type { RouteHop, RoutingMode, RoutingReason } from "@/lib/swap-routing";
 
 export const DEBUG_VARIANTS = [
-  { id: "A", label: "A. Production (control)", description: "Built by the production builder itself (buildPaymentTransaction): always what checkout sends." },
+  {
+    id: "A",
+    label: "A. Production",
+    description: "Built by the production builder itself (buildPaymentTransaction), with its conservative routing and fallback: always what checkout sends.",
+  },
+  {
+    id: "U",
+    label: "U. Unrestricted routing (control)",
+    description: "Same payment as A through the same builder, but Jupiter may route through any venue (the routing checkout used before the allow-list).",
+  },
   {
     id: "B",
     label: "B. v1 transaction",
@@ -51,8 +61,87 @@ export type DebugVariantResult = {
   feePayerIsUser?: boolean;
   lookupTables?: number;
   instructions?: string[];
+  route?: RouteDiagnostics;
   simulation?: { ok: boolean; err: string | null; unitsConsumed: number | null; logs: string[] };
 };
+
+/** The route a build took and what its transaction does to token accounts (instruction level). */
+export type RouteDiagnostics = {
+  kind: "swap" | "transfer";
+  /** Conservative allow-list or unrestricted, and why (null for a plain transfer). */
+  routing: RoutingMode | null;
+  routingReason: RoutingReason | null;
+  /** Extra input the allow-list route cost over unrestricted routing, in basis points, when both were quoted. */
+  extraCostBps: number | null;
+  hops: RouteHop[];
+  accounts: { total: number; static: number; viaLookup: number };
+  wrapsSol: boolean;
+  unwrapsSol: boolean;
+  /** Token accounts the transaction creates or closes, described ("your wrapped SOL account"). */
+  creates: string[];
+  closes: string[];
+};
+
+// ---------- the running log (kept in the page; copied out as plain text) ----------
+
+export type Verdict = "clean" | "blocked";
+
+export type LogEntry = {
+  at: string;
+  variant: DebugVariantId;
+  token: string;
+  routing: string;
+  route: string;
+  accounts: number | null;
+  wrapsSol: string;
+  createsCloses: string;
+  bytes: number | null;
+  computeUsed: number | null;
+  signed: "signed" | "cancelled" | "error";
+  verdict: Verdict;
+};
+
+/** One log row from a build and the verdict given for it. */
+export function logEntryFrom(r: DebugVariantResult, token: string, signed: LogEntry["signed"], verdict: Verdict, at: Date): LogEntry {
+  const route = r.route;
+  return {
+    at: at.toISOString().slice(11, 19),
+    variant: r.variant,
+    token,
+    routing: route?.routing ? `${route.routing}${route.routingReason && route.routingReason !== "conservative" ? ` (${route.routingReason})` : ""}` : route?.kind === "transfer" ? "transfer" : "-",
+    route: route ? (route.hops.length ? route.hops.map((h) => `${h.label}${h.percent !== 100 ? ` ${h.percent}%` : ""}`).join(" > ") : "USDC transfer") : "-",
+    accounts: route?.accounts.total ?? null,
+    wrapsSol: !route ? "-" : route.wrapsSol || route.unwrapsSol ? [route.wrapsSol && "wraps", route.unwrapsSol && "unwraps"].filter(Boolean).join("+") : "no",
+    createsCloses: !route ? "-" : [...route.creates.map((c) => `+${c}`), ...route.closes.map((c) => `-${c}`)].join("; ") || "none",
+    bytes: r.bytes ?? null,
+    computeUsed: r.simulation?.unitsConsumed ?? null,
+    signed,
+    verdict,
+  };
+}
+
+const LOG_COLUMNS: [keyof LogEntry, string][] = [
+  ["at", "time (UTC)"],
+  ["variant", "variant"],
+  ["token", "pay token"],
+  ["routing", "routing"],
+  ["route", "route"],
+  ["accounts", "accounts"],
+  ["wrapsSol", "wraps SOL"],
+  ["createsCloses", "creates/closes accounts"],
+  ["bytes", "size"],
+  ["computeUsed", "compute used"],
+  ["signed", "wallet"],
+  ["verdict", "verdict"],
+];
+
+/** The log as plain text: a header line, then one " | "-separated line per entry. */
+export function formatLog(entries: LogEntry[]): string {
+  const cell = (v: LogEntry[keyof LogEntry]) => (v == null ? "-" : String(v));
+  const lines = [LOG_COLUMNS.map(([, h]) => h).join(" | "), ...entries.map((e) => LOG_COLUMNS.map(([k]) => cell(e[k])).join(" | "))];
+  const clean = entries.filter((e) => e.verdict === "clean").length;
+  return [...lines, `${entries.length} entries: ${clean} clean, ${entries.length - clean} blocked`].join("\n");
+}
 
 // ---------- what the wallet changed (compared locally after signing; nothing is sent) ----------
 

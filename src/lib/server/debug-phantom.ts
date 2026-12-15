@@ -10,7 +10,9 @@ import {
   type AddressLookupTableAccount,
   type TransactionInstruction,
 } from "@solana/web3.js";
-import { DEBUG_VARIANTS, type DebugVariantId, type DebugVariantResult } from "@/lib/debug-phantom";
+import { DEBUG_VARIANTS, type DebugVariantId, type DebugVariantResult, type RouteDiagnostics } from "@/lib/debug-phantom";
+import { routeHops, type RouteHop, type RoutingChoice } from "@/lib/swap-routing";
+import { WRAPPED_SOL_MINT } from "@/lib/server/coingecko";
 import { memoFor } from "@/lib/payment-verdict";
 import { TEST_PRICE_USD, USDC_DECIMALS, USDC_MINT } from "@/lib/payment";
 import { newReferenceId } from "@/lib/reference-id";
@@ -71,8 +73,63 @@ function describe(ix: { programIdIndex: number; accountKeyIndexes: number[]; dat
   return `${name} (${ix.accountKeyIndexes.length} accounts, ${d.length} bytes of data)`;
 }
 
+/** How a variant's transaction pays: a USDC transfer, or a Jupiter swap with its routing. */
+type RouteInfo = { kind: "transfer" } | { kind: "swap"; routing: RoutingChoice; hops: RouteHop[] };
+
+type Ctx = { payer: PublicKey; slice: PublicKey; input: InputToken };
+
+/**
+ * The route and the token accounts the transaction creates, closes, wraps or unwraps, read from its
+ * instructions (what Jupiter's program does inside its own instruction is not visible here).
+ */
+function diagnose(tx: VersionedTransaction, key: (i: number) => string, ctx: Ctx, info: RouteInfo): RouteDiagnostics {
+  const m = tx.message;
+  const viaLookup = m.addressTableLookups.reduce((sum, l) => sum + l.writableIndexes.length + l.readonlyIndexes.length, 0);
+  const payer = ctx.payer.toBase58();
+  const slice = ctx.slice.toBase58();
+  const payerWsol = new Set([
+    associatedTokenAddress(ctx.payer, new PublicKey(WRAPPED_SOL_MINT)).toBase58(),
+  ]);
+  const mintName = (mint: string) => (mint === WRAPPED_SOL_MINT ? "wrapped SOL" : mint === USDC_MINT ? "USDC" : mint === ctx.input.mint ? ctx.input.symbol : `${mint.slice(0, 4)}…`);
+  const ownerName = (owner: string) => (owner === payer ? "your" : owner === slice ? "Slice's" : `${owner.slice(0, 4)}…'s`);
+  const creates: string[] = [];
+  const closes: string[] = [];
+  let wrapsSol = false;
+  let unwrapsSol = false;
+  for (const ix of m.compiledInstructions) {
+    const program = PROGRAM_NAMES[key(ix.programIdIndex)];
+    const acct = (i: number) => key(ix.accountKeyIndexes[i]);
+    const op = ix.data[0];
+    if (program === "AssociatedToken" && ix.accountKeyIndexes.length >= 4) {
+      const [ata, owner, mint] = [acct(1), acct(2), acct(3)];
+      if (mint === WRAPPED_SOL_MINT && owner === payer) payerWsol.add(ata);
+      creates.push(`${ownerName(owner)} ${mintName(mint)} account${op === 1 ? " (if missing)" : ""}`);
+    }
+    if ((program === "Token" || program === "Token-2022") && op === 17) wrapsSol = true; // SyncNative
+    if ((program === "Token" || program === "Token-2022") && op === 9) {
+      const account = acct(0);
+      if (payerWsol.has(account)) unwrapsSol = true;
+      closes.push(payerWsol.has(account) ? "your wrapped SOL account" : `account ${account.slice(0, 4)}…${account.slice(-4)}`);
+    }
+    if (program === "System" && Buffer.from(ix.data).readUInt32LE(0) === 2 && payerWsol.has(acct(1))) wrapsSol = true;
+  }
+  return {
+    kind: info.kind,
+    routing: info.kind === "swap" ? info.routing.mode : null,
+    routingReason: info.kind === "swap" ? info.routing.reason : null,
+    extraCostBps: info.kind === "swap" ? info.routing.extraCostBps : null,
+    hops: info.kind === "swap" ? info.hops : [],
+    accounts: { total: m.staticAccountKeys.length + viaLookup, static: m.staticAccountKeys.length, viaLookup },
+    wrapsSol,
+    unwrapsSol,
+    creates,
+    closes,
+  };
+}
+
 /** Fresh blockhash, compile, simulate (sigVerify false, own blockhash). Never throws on a failed simulation. */
-async function finish(built: BuiltTransaction, payer: PublicKey, base: Omit<DebugVariantResult, "buildable">): Promise<DebugVariantResult> {
+async function finish(built: BuiltTransaction, ctx: Ctx, info: RouteInfo, base: Omit<DebugVariantResult, "buildable">): Promise<DebugVariantResult> {
+  const { payer } = ctx;
   const { blockhash } = await rpc().getLatestBlockhash("confirmed");
   const tx = new VersionedTransaction(
     new TransactionMessage({ payerKey: built.feePayer, recentBlockhash: blockhash, instructions: built.instructions }).compileToV0Message(built.alts),
@@ -83,6 +140,7 @@ async function finish(built: BuiltTransaction, payer: PublicKey, base: Omit<Debu
   }
   const m = tx.message;
   const keys = m.getAccountKeys({ addressLookupTableAccounts: built.alts });
+  const key = (i: number) => keys.get(i)!.toBase58();
   return {
     ...base,
     buildable: true,
@@ -92,21 +150,22 @@ async function finish(built: BuiltTransaction, payer: PublicKey, base: Omit<Debu
     signers: m.header.numRequiredSignatures,
     feePayerIsUser: m.staticAccountKeys[0].equals(payer),
     lookupTables: m.addressTableLookups.length,
-    instructions: m.compiledInstructions.map((ix) => describe(ix, (i) => keys.get(i)!.toBase58())),
+    instructions: m.compiledInstructions.map((ix) => describe(ix, key)),
+    route: diagnose(tx, key, ctx, info),
     simulation: { ok: !sim.value.err, err: sim.value.err ? JSON.stringify(sim.value.err) : null, unitsConsumed: sim.value.unitsConsumed ?? null, logs: (sim.value.logs ?? []).slice(-8) },
   };
 }
 
 /** The production swap (sized like /api/pay/prepare) to a USDC account, for one Jupiter size target. */
 async function swapTo(input: InputToken, usdcDueRaw: bigint, payer: PublicKey, destination: PublicKey, maxBytes: number) {
-  const swap = await sizeSwap(input, TEST_PRICE_USD, usdcDueRaw, payer.toBase58(), destination.toBase58(), maxBytes);
+  const { build: swap, routing } = await sizeSwap(input, TEST_PRICE_USD, usdcDueRaw, payer.toBase58(), destination.toBase58(), maxBytes);
   const ixs = [
     ...swap.setupInstructions.map(fromJupiter),
     fromJupiter(swap.swapInstruction),
     ...(swap.cleanupInstruction ? [fromJupiter(swap.cleanupInstruction)] : []),
     ...swap.otherInstructions.map(fromJupiter),
   ];
-  return { swap, ixs, alts: lookupTables(swap.addressesByLookupTableAddress) };
+  return { swap, routing, ixs, alts: lookupTables(swap.addressesByLookupTableAddress) };
 }
 
 /** Builds one variant for a payer and pay token. */
@@ -130,12 +189,20 @@ export async function buildDebugVariant(variant: DebugVariantId, mint: string, p
     return { ...base, buildable: false, reason: "This wallet does not hold $0.02 of USDC." };
   }
 
+  const ctx: Ctx = { payer, slice, input };
   let built: BuiltTransaction | null = null;
-  if (variant === "A" || variant === "E" || variant === "F") {
+  let info: RouteInfo = { kind: "transfer" };
+  if (variant === "A" || variant === "U" || variant === "E" || variant === "F") {
     // The production builder itself (buildPaymentTransaction), so A can never drift from what
-    // /api/pay/prepare builds. E and F change one thing on top of it.
+    // /api/pay/prepare builds. U is the same with unrestricted routing; E and F change one thing on top of A.
     try {
-      built = (await buildPaymentTransaction({ mint, payer, usdDue: TEST_PRICE_USD, usdcDueRaw, refId: newReferenceId() })).built;
+      const routing = variant === "U" ? "unrestricted" : "auto";
+      const payment = await buildPaymentTransaction({ mint, payer, usdDue: TEST_PRICE_USD, usdcDueRaw, refId: newReferenceId(), routing });
+      built = payment.built;
+      if (payment.route.kind === "jupiter") {
+        const r = payment.route;
+        info = { kind: "swap", routing: { mode: r.routing, reason: r.routingReason, extraCostBps: r.extraCostBps }, hops: r.hops };
+      }
     } catch (e) {
       const pe = toPaymentError(e);
       if (pe) return { ...base, buildable: false, reason: `${pe.code}: ${pe.message}` };
@@ -146,14 +213,20 @@ export async function buildDebugVariant(variant: DebugVariantId, mint: string, p
 
   // C, D and G are assembled here (as /api/pay/prepare: a route of at most 900 bytes, then 750,
   // keeping the first within the 1032-byte safe size), through the same buildAndSimulate.
-  const assemble = async (maxBytes: number): Promise<{ instructions: TransactionInstruction[]; alts: AddressLookupTableAccount[]; suggestions: number[] }> => {
-    if (variant === "C") return { instructions: [...createSliceUsdc, payUsdc, memo], alts: [], suggestions: [] };
+  const assemble = async (maxBytes: number): Promise<{ instructions: TransactionInstruction[]; alts: AddressLookupTableAccount[]; suggestions: number[]; info: RouteInfo }> => {
+    if (variant === "C") return { instructions: [...createSliceUsdc, payUsdc, memo], alts: [], suggestions: [], info: { kind: "transfer" } };
     const s = await swapTo(input, usdcDueRaw, payer, payerUsdc, maxBytes);
     const ownAta = createAtaIdempotentIx(payer, payerUsdc, payer, USDC);
-    return { instructions: variant === "D" ? [ownAta, ...createSliceUsdc, ...s.ixs, payUsdc, memo] : [ownAta, ...s.ixs], alts: s.alts, suggestions: [recommendedComputeUnitPrice(s.swap)] };
+    return {
+      instructions: variant === "D" ? [ownAta, ...createSliceUsdc, ...s.ixs, payUsdc, memo] : [ownAta, ...s.ixs],
+      alts: s.alts,
+      suggestions: [recommendedComputeUnitPrice(s.swap)],
+      info: { kind: "swap", routing: s.routing, hops: routeHops(s.swap.routePlan) },
+    };
   };
   for (const maxBytes of built ? [] : SWAP_MAX_BYTES) {
-    const { instructions, alts, suggestions } = await assemble(maxBytes);
+    const { instructions, alts, suggestions, info: assembled } = await assemble(maxBytes);
+    info = assembled;
     try {
       const rpcFee = await recentPriorityFee(writableAccounts(instructions));
       built = await buildAndSimulate({ feePayer: payer, instructions, priceSuggestions: [...suggestions, rpcFee], alts });
@@ -175,7 +248,7 @@ export async function buildDebugVariant(variant: DebugVariantId, mint: string, p
         .map((ix) => (isBudget(ix, 2) ? ComputeBudgetProgram.setComputeUnitLimit({ units: previousLimit }) : ix)),
     };
   }
-  const result = await finish(built, payer, base);
+  const result = await finish(built, ctx, info, base);
   if (result.bytes != null && !withinSafeSize(result.bytes)) result.reason = `Larger than the 1032-byte safe size (${result.bytes} bytes).`;
   return result;
 }

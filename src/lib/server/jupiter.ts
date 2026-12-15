@@ -25,7 +25,11 @@ export type JupiterBuild = {
   swapMode: string;
   slippageBps: number;
   priceImpactPct: string;
-  routePlan: { swapInfo: { label?: string } }[];
+  routePlan: {
+    percent?: number;
+    bps?: number;
+    swapInfo: { label?: string; ammKey?: string; inputMint?: string; outputMint?: string; inAmount?: string; outAmount?: string };
+  }[];
   computeBudgetInstructions: JupiterInstruction[];
   setupInstructions: JupiterInstruction[];
   swapInstruction: JupiterInstruction;
@@ -75,6 +79,10 @@ export type BuildParams = {
   slippageBps: number;
   destinationTokenAccount: string;
   maxBytes: number;
+  /** Route controls (see src/lib/swap-routing.ts): DEX labels to restrict routing to. */
+  dexes?: string;
+  /** Maximum accounts for the swap route (1 to 64; Jupiter's default is 64). */
+  maxAccounts?: number;
 };
 
 export async function jupiterBuild(p: BuildParams): Promise<JupiterBuild> {
@@ -90,6 +98,8 @@ export async function jupiterBuild(p: BuildParams): Promise<JupiterBuild> {
     // Jupiter's priority fee recommendation at its highest named level (75th percentile).
     computeUnitPricePercentile: "veryHigh",
   });
+  if (p.dexes) query.set("dexes", p.dexes);
+  if (p.maxAccounts != null) query.set("maxAccounts", String(p.maxAccounts));
   const key = jupiterApiKey();
   return paced(async () => {
     let res: Response;

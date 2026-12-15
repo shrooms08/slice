@@ -17,6 +17,7 @@ import { quoteCashback as quoteBoost } from "@/lib/orders/boost";
 import { QUOTE_TTL_MS, TEST_PRICE_USD, USDC_DECIMALS, USDC_MINT } from "@/lib/payment";
 import { rawToUi, uiToRaw, usdToUsdcRaw } from "@/lib/units";
 import { withinSafeSize } from "@/lib/tx-limits";
+import { firstRoutedQuote, routeControls, routeHops, type RoutingChoice, type RoutingMode } from "@/lib/swap-routing";
 import { shortenAddress } from "@/lib/format";
 import { eurPerUsd, getCoinPrices, getOnchainPrices, getTokenInfo, SOL_COIN_ID, WRAPPED_SOL_MINT } from "@/lib/server/coingecko";
 import { isTestMode, sliceWalletAddress } from "@/lib/server/env";
@@ -110,10 +111,22 @@ export async function payerBalanceRaw(payer: PublicKey, input: InputToken): Prom
   return value.reduce((sum, a) => sum + BigInt(a.account.data.parsed?.info?.tokenAmount?.amount ?? "0"), 0n);
 }
 
+export type SizedSwap = { build: JupiterBuild; routing: RoutingChoice };
+
+const noRouteToNull = (e: unknown): null => {
+  if (e instanceof JupiterError && e.code === "no_route") return null;
+  throw e;
+};
+
 /**
  * Finds an ExactIn swap whose guaranteed minimum USDC output covers the amount due without
  * overpaying by more than MAX_OVERPAY. Jupiter's swap fails onchain below that minimum, so the
  * delivered amount can never be short.
+ *
+ * Routing ("auto"): the conservative allow-list (src/lib/swap-routing.ts) and unrestricted routing
+ * are quoted for the same input first. The conservative route is used unless it does not exist or
+ * would cost the buyer more than MAX_OVERPAY over unrestricted routing; then unrestricted routing
+ * is used, so any token can still pay. "unrestricted" skips the allow-list (the debug control).
  */
 export async function sizeSwap(
   input: InputToken,
@@ -122,12 +135,13 @@ export async function sizeSwap(
   taker: string,
   destination: string,
   maxBytes: number,
-): Promise<JupiterBuild> {
+  routing: "auto" | "unrestricted" = "auto",
+): Promise<SizedSwap> {
   if (!input.usdPerUi) throw new PaymentError("token_not_priced", "This token has no reliable price, so it cannot be used to pay.");
-  let amount = uiToRaw((usdDue / input.usdPerUi) * (1 + SLIPPAGE_BPS / 10_000 + SIZING_MARGIN), input.uiMultiplier, input.decimals);
-  if (amount <= 0n) amount = 1n;
-  for (let attempt = 1; attempt <= MAX_SIZING_ATTEMPTS; attempt++) {
-    const build = await jupiterBuild({
+  let start = uiToRaw((usdDue / input.usdPerUi) * (1 + SLIPPAGE_BPS / 10_000 + SIZING_MARGIN), input.uiMultiplier, input.decimals);
+  if (start <= 0n) start = 1n;
+  const quote = (mode: RoutingMode, amount: bigint) =>
+    jupiterBuild({
       inputMint: input.mint,
       outputMint: USDC_MINT,
       amount,
@@ -135,16 +149,40 @@ export async function sizeSwap(
       slippageBps: SLIPPAGE_BPS,
       destinationTokenAccount: destination,
       maxBytes,
+      ...routeControls(mode),
     });
-    const minOut = BigInt(build.otherAmountThreshold);
-    if (minOut <= 0n) throw new PaymentError("no_route", "No route for this token");
-    const ceiling = usdcDueRaw + (usdcDueRaw * BigInt(Math.round(MAX_OVERPAY * 10_000))) / 10_000n;
-    if (minOut >= usdcDueRaw && minOut <= ceiling) return build;
-    // Rescale the input by the shortfall or surplus, aiming slightly above the amount due.
-    const target = usdcDueRaw + usdcDueRaw / 400n; // +0.25%
-    amount = (amount * target + minOut - 1n) / minOut;
+
+  const sizeFrom = async (mode: RoutingMode, first: JupiterBuild | null): Promise<JupiterBuild> => {
+    let amount = start;
+    for (let attempt = 1; attempt <= MAX_SIZING_ATTEMPTS; attempt++) {
+      const build = attempt === 1 && first ? first : await quote(mode, amount);
+      const minOut = BigInt(build.otherAmountThreshold);
+      if (minOut <= 0n) throw new PaymentError("no_route", "No route for this token");
+      const ceiling = usdcDueRaw + (usdcDueRaw * BigInt(Math.round(MAX_OVERPAY * 10_000))) / 10_000n;
+      if (minOut >= usdcDueRaw && minOut <= ceiling) return build;
+      // Rescale the input by the shortfall or surplus, aiming slightly above the amount due.
+      const target = usdcDueRaw + usdcDueRaw / 400n; // +0.25%
+      amount = (amount * target + minOut - 1n) / minOut;
+    }
+    throw new PaymentError("price_moved", "The price is moving too fast to quote. Try again.");
+  };
+
+  if (routing === "unrestricted") {
+    return { build: await sizeFrom("unrestricted", null), routing: { mode: "unrestricted", reason: "requested", extraCostBps: null } };
   }
-  throw new PaymentError("price_moved", "The price is moving too fast to quote. Try again.");
+  // Both routings for the same input; without a conservative route the unrestricted quote is simply
+  // the first sizing step.
+  const routed = await firstRoutedQuote((mode) => quote(mode, start).catch(noRouteToNull), MAX_OVERPAY);
+  if (!routed) throw new JupiterError("No route for this token", "no_route");
+  const { first, choice } = routed;
+  if (choice.mode === "unrestricted") return { build: await sizeFrom("unrestricted", first), routing: choice };
+  try {
+    return { build: await sizeFrom("conservative", first), routing: choice };
+  } catch (e) {
+    // The allow-list lost its route while resizing the amount: size with unrestricted routing.
+    noRouteToNull(e);
+    return { build: await sizeFrom("unrestricted", null), routing: { mode: "unrestricted", reason: "no_conservative_route", extraCostBps: choice.extraCostBps } };
+  }
 }
 
 /**
@@ -176,7 +214,22 @@ export type PaymentBuild = {
  * and the probe simulation. Shared by /api/pay/prepare and /debug/phantom variant A, so the two can
  * never drift apart. Not final yet: /api/pay/prepare passes it to finalizeTransaction last.
  */
-export async function buildPaymentTransaction({ mint, payer, usdDue, usdcDueRaw, refId }: { mint: string; payer: PublicKey; usdDue: number; usdcDueRaw: bigint; refId: string }): Promise<PaymentBuild> {
+export async function buildPaymentTransaction({
+  mint,
+  payer,
+  usdDue,
+  usdcDueRaw,
+  refId,
+  routing = "auto",
+}: {
+  mint: string;
+  payer: PublicKey;
+  usdDue: number;
+  usdcDueRaw: bigint;
+  refId: string;
+  /** Production uses "auto" (conservative routing with fallback); /debug/phantom variant U passes "unrestricted". */
+  routing?: "auto" | "unrestricted";
+}): Promise<PaymentBuild> {
   const slice = new PublicKey(sliceWalletAddress());
   const usdcMint = new PublicKey(USDC_MINT);
   const sliceUsdc = associatedTokenAddress(slice, usdcMint);
@@ -208,13 +261,13 @@ export async function buildPaymentTransaction({ mint, payer, usdDue, usdcDueRaw,
     );
     route = { kind: "transfer" };
   } else {
-    let attempt: { built: BuiltTransaction; swap: JupiterBuild; alts: AddressLookupTableAccount[] } | null = null;
+    let attempt: { built: BuiltTransaction; swap: JupiterBuild; routing: RoutingChoice; alts: AddressLookupTableAccount[] } | null = null;
     // A price move between Jupiter's quote and our simulation fails the swap's slippage check:
     // re-quote once before giving up.
     let priceRetries = 1;
     for (let i = 0; i < SWAP_MAX_BYTES.length; ) {
       const maxBytes = SWAP_MAX_BYTES[i];
-      const swap = await sizeSwap(input, usdDue, usdcDueRaw, payer.toBase58(), sliceUsdc.toBase58(), maxBytes);
+      const { build: swap, routing: choice } = await sizeSwap(input, usdDue, usdcDueRaw, payer.toBase58(), sliceUsdc.toBase58(), maxBytes, routing);
       await assertTokenBalance(payer, input, BigInt(swap.inAmount));
       const swapAlts = lookupTables(swap.addressesByLookupTableAddress);
       const instructions = [
@@ -240,7 +293,7 @@ export async function buildPaymentTransaction({ mint, payer, usdDue, usdcDueRaw,
         // Clear headroom under the 1232-byte limit (room for wallet-added instructions); a route
         // that comes close is replaced by a smaller one (fewer accounts) instead.
         if (withinSafeSize(b.bytes)) {
-          attempt = { built: b, swap, alts: swapAlts };
+          attempt = { built: b, swap, routing: choice, alts: swapAlts };
           break;
         }
         i++; // Too large: try a smaller route.
@@ -262,6 +315,10 @@ export async function buildPaymentTransaction({ mint, payer, usdDue, usdcDueRaw,
       slippageBps: attempt.swap.slippageBps,
       priceImpactPct: Number(attempt.swap.priceImpactPct) * 100,
       venues: [...new Set(attempt.swap.routePlan.map((r) => r.swapInfo.label).filter((l): l is string => !!l))],
+      routing: attempt.routing.mode,
+      routingReason: attempt.routing.reason,
+      extraCostBps: attempt.routing.extraCostBps,
+      hops: routeHops(attempt.swap.routePlan),
     };
   }
 
@@ -299,7 +356,7 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
 
   console.log(
     `[pay/prepare] ref=${refId} payer=${shortenAddress(payer.toBase58())} pay=${payRaw} raw ${input.symbol} usdcDue=${usdcDueRaw} ` +
-      `route=${route.kind} bytes=${final.bytes} blockhash=${final.blockhash.slice(0, 8)}… lastValidBlockHeight=${final.lastValidBlockHeight} ` +
+      `route=${route.kind}${route.kind === "jupiter" ? ` routing=${route.routing}(${route.routingReason}) venues=${route.venues.join("+")}` : ""} bytes=${final.bytes} blockhash=${final.blockhash.slice(0, 8)}… lastValidBlockHeight=${final.lastValidBlockHeight} ` +
       `cu=${final.computeUnitLimit}@${final.computeUnitPrice}µL (used ${final.finalUnitsConsumed}) loadedData<=${final.loadedAccountsDataLimit} ` +
       `priorityFee=${final.priorityFeeLamports} lamports solRequirement=${solRequirement.total} lamports`,
   );

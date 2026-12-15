@@ -3,15 +3,31 @@
 // /debug/phantom: build each transaction variant, ask the wallet to SIGN it, read what Phantom's
 // approval screen shows, then cancel. The signed result is discarded on the spot: this component
 // has no way to put anything on chain (it only talks to /api/debug/phantom and /api/wallet-tokens).
+// After each signing attempt the tester records Phantom's verdict; the running log is kept in this
+// browser (localStorage) and copied out as plain text.
 import { use, useEffect, useState } from "react";
 import { browser } from "react-dom";
 import { VersionedTransaction } from "@solana/web3.js";
 import { useWallet } from "@solana/wallet-adapter-react";
 import type { WalletTokensResponse } from "@/lib/api-types";
-import { DEBUG_VARIANTS, diffInstructions, type DebugVariantId, type DebugVariantResult, type IxFingerprint, type WalletDiff } from "@/lib/debug-phantom";
+import {
+  DEBUG_VARIANTS,
+  diffInstructions,
+  formatLog,
+  logEntryFrom,
+  type DebugVariantId,
+  type DebugVariantResult,
+  type IxFingerprint,
+  type LogEntry,
+  type RouteDiagnostics,
+  type Verdict,
+  type WalletDiff,
+} from "@/lib/debug-phantom";
 import { ConnectWalletButton } from "@/components/wallet/ConnectWalletButton";
 
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const LOG_KEY = "slice:debug-phantom:log";
+const QUEUE_SIZE = 5;
 
 type Changes = { diff: WalletDiff; bytes: [number, number]; blockhashChanged: boolean; lookups: [number, number]; signatures: [number, number] };
 type Outcome = { kind: "signed"; changes: Changes } | { kind: "cancelled" } | { kind: "error"; message: string };
@@ -39,6 +55,17 @@ export function PhantomDebug() {
   const [results, setResults] = useState<Partial<Record<DebugVariantId, DebugVariantResult | { error: string }>>>({});
   const [busy, setBusy] = useState<DebugVariantId | null>(null);
   const [outcomes, setOutcomes] = useState<Partial<Record<DebugVariantId, Outcome>>>({});
+  const [verdicts, setVerdicts] = useState<Partial<Record<DebugVariantId, Verdict>>>({});
+  const [log, setLog] = useState<LogEntry[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(LOG_KEY) ?? "[]") as LogEntry[];
+    } catch {
+      return [];
+    }
+  });
+  /** "Build 5 in a row": which variant, and which build of the five is current (1-based). */
+  const [queue, setQueue] = useState<{ variant: DebugVariantId; at: number } | null>(null);
+  const [copied, setCopied] = useState(false);
   const address = publicKey?.toBase58() ?? null;
   const versions = wallet?.adapter.supportedTransactionVersions ? [...wallet.adapter.supportedTransactionVersions].join(", ") : "unknown";
 
@@ -58,10 +85,19 @@ export function PhantomDebug() {
     };
   }, [address]);
 
+  useEffect(() => {
+    localStorage.setItem(LOG_KEY, JSON.stringify(log));
+  }, [log]);
+
+  const symbolOf = (m: string) => tokens?.tokens.find((t) => t.mint === m)?.symbol ?? `${m.slice(0, 4)}…`;
+
   const build = async (variant: DebugVariantId) => {
     if (!address || !mint) return;
     setBusy(variant);
+    // The previous transaction goes away at once, so it cannot be signed or rated again by mistake.
+    setResults((s) => ({ ...s, [variant]: undefined }));
     setOutcomes((o) => ({ ...o, [variant]: undefined }));
+    setVerdicts((v) => ({ ...v, [variant]: undefined }));
     try {
       const r = await fetch("/api/debug/phantom", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ variant, mint, payer: address }) });
       const body = await r.json();
@@ -97,13 +133,45 @@ export function PhantomDebug() {
     }
   };
 
+  /** Records Phantom's verdict for the current build; in a "5 in a row" run, builds the next one fresh. */
+  const recordVerdict = (variant: DebugVariantId, verdict: Verdict) => {
+    const r = results[variant];
+    const outcome = outcomes[variant];
+    if (!r || "error" in r || !outcome || verdicts[variant] || busy !== null) return;
+    const signed = outcome.kind === "signed" ? "signed" : outcome.kind === "cancelled" ? "cancelled" : "error";
+    setLog((l) => [...l, logEntryFrom(r, symbolOf(mint), signed, verdict, new Date())]);
+    setVerdicts((v) => ({ ...v, [variant]: verdict }));
+    if (queue?.variant === variant) {
+      if (queue.at < QUEUE_SIZE) {
+        setQueue({ variant, at: queue.at + 1 });
+        void build(variant);
+      } else setQueue(null);
+    }
+  };
+
+  const startQueue = (variant: DebugVariantId) => {
+    setQueue({ variant, at: 1 });
+    void build(variant);
+  };
+
+  const copyLog = async () => {
+    await navigator.clipboard.writeText(formatLog(log));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-2">
         <h1 className="t-h2">Phantom transaction variants</h1>
         <p className="body-dark max-w-[60ch] text-[15px]">
-          Each button builds a $0.02 Nike test payment with one thing changed. Sign it, read Phantom&apos;s approval screen, then cancel or sign.
-          <strong className="text-[var(--off-white)]"> Nothing is ever broadcast from this page:</strong> a signed transaction is discarded immediately.
+          Each button builds a $0.02 Nike test payment with one thing changed. Sign it, read Phantom&apos;s approval screen, then cancel or sign,
+          and record what Phantom showed. <strong className="text-[var(--off-white)]">Nothing is ever broadcast from this page:</strong> a signed
+          transaction is discarded immediately.
+        </p>
+        <p className="body-dark max-w-[60ch] text-[13px]">
+          &ldquo;Build 5 in a row&rdquo; builds the next transaction as soon as you record a verdict, so each one reaches Phantom with a fresh
+          blockhash and a fresh Jupiter route.
         </p>
       </header>
 
@@ -139,9 +207,26 @@ export function PhantomDebug() {
                   <p className="text-[16px] font-semibold text-[var(--off-white)]">{v.label}</p>
                   <p className="body-dark">{v.description}</p>
                 </div>
-                <button type="button" className="btn btn-sm btn-light" disabled={!address || !mint || busy !== null} onClick={() => build(v.id)}>
-                  {busy === v.id ? "Building…" : "Build"}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {queue?.variant === v.id && (
+                    <span className="label-dark tnum">
+                      Build {queue.at} of {QUEUE_SIZE}
+                    </span>
+                  )}
+                  <button type="button" className="btn btn-sm btn-light" disabled={!address || !mint || busy !== null || queue !== null} onClick={() => build(v.id)}>
+                    {busy === v.id ? "Building…" : "Build"}
+                  </button>
+                  {v.id !== "B" &&
+                    (queue?.variant === v.id ? (
+                      <button type="button" className="btn btn-sm btn-light" onClick={() => setQueue(null)}>
+                        Stop the run
+                      </button>
+                    ) : (
+                      <button type="button" className="btn btn-sm btn-light" disabled={!address || !mint || busy !== null || queue !== null} onClick={() => startQueue(v.id)}>
+                        Build {QUEUE_SIZE} in a row
+                      </button>
+                    ))}
+                </div>
               </div>
               {r && "error" in r && <p className="mt-3 text-[var(--grey-200)]">Error: {r.error}</p>}
               {r && !("error" in r) && (
@@ -152,6 +237,7 @@ export function PhantomDebug() {
                       <p className="body-dark tnum">
                         Version {String(r.version)} · {r.bytes} bytes · {r.signers} signer{r.signers === 1 ? "" : "s"} · fee payer is you: {r.feePayerIsUser ? "yes" : "no"} · lookup tables: {r.lookupTables}
                       </p>
+                      {r.route && <RouteDetails route={r.route} />}
                       <ol className="body-dark list-decimal pl-5 font-mono text-[12.5px]">
                         {r.instructions?.map((ix, i) => (
                           <li key={i}>{ix}</li>
@@ -176,6 +262,22 @@ export function PhantomDebug() {
                       )}
                     </div>
                   )}
+                  {outcome && r.buildable && (
+                    <div className="flex flex-wrap items-center gap-3">
+                      {verdicts[v.id] ? (
+                        <span className="text-[var(--off-white)]">Recorded: Phantom {verdicts[v.id] === "clean" ? "was clean" : "blocked it"}.</span>
+                      ) : (
+                        <>
+                          <button type="button" className="btn btn-sm btn-light" onClick={() => recordVerdict(v.id, "clean")}>
+                            Phantom was clean
+                          </button>
+                          <button type="button" className="btn btn-sm btn-light" onClick={() => recordVerdict(v.id, "blocked")}>
+                            Phantom blocked it
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
                   {outcome?.kind === "signed" && <WalletChanges changes={outcome.changes} />}
                 </div>
               )}
@@ -183,7 +285,101 @@ export function PhantomDebug() {
           );
         })}
       </ol>
+
+      <LogTable log={log} onCopy={copyLog} copied={copied} onClear={() => setLog([])} />
     </div>
+  );
+}
+
+const shortAddr = (a: string) => (a ? `${a.slice(0, 4)}…${a.slice(-4)}` : "?");
+
+/** The route a build took: routing mode, each hop with its pool, accounts and token-account effects. */
+function RouteDetails({ route: d }: { route: RouteDiagnostics }) {
+  const reason: Record<string, string> = {
+    conservative: "allow-list route",
+    no_conservative_route: "no allow-list route, fell back",
+    conservative_costs_more: "allow-list route cost more than the margin, fell back",
+    requested: "unrestricted on request",
+  };
+  return (
+    <div className="flex flex-col gap-1 rounded-2xl border border-white/10 p-3 text-[13px]">
+      <p className="font-semibold text-[var(--off-white)]">
+        Route: {d.kind === "transfer" ? "direct USDC transfer, no swap" : `${d.routing} routing (${reason[d.routingReason ?? ""] ?? d.routingReason})`}
+        {d.extraCostBps != null && <span className="body-dark tnum font-normal"> · allow-list vs unrestricted: {(d.extraCostBps / 100).toFixed(3)}% extra input</span>}
+      </p>
+      {d.hops.length > 0 && (
+        <ol className="body-dark list-decimal pl-5 font-mono text-[12.5px]">
+          {d.hops.map((h, i) => (
+            <li key={i}>
+              {h.label} · pool {shortAddr(h.pool)} · {h.percent}% · {shortAddr(h.inputMint)} → {shortAddr(h.outputMint)}
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="body-dark tnum">
+        Accounts: {d.accounts.total} ({d.accounts.static} static, {d.accounts.viaLookup} via lookup tables) · wraps SOL: {d.wrapsSol ? "yes" : "no"} · unwraps SOL:{" "}
+        {d.unwrapsSol ? "yes" : "no"}
+      </p>
+      <p className="body-dark">Creates: {d.creates.length ? d.creates.join("; ") : "no token accounts"}</p>
+      <p className="body-dark">Closes: {d.closes.length ? d.closes.join("; ") : "no token accounts"}</p>
+    </div>
+  );
+}
+
+/** The running log of verdicts, newest last, with a plain-text copy. */
+function LogTable({ log, onCopy, copied, onClear }: { log: LogEntry[]; onCopy: () => void; copied: boolean; onClear: () => void }) {
+  const clean = log.filter((e) => e.verdict === "clean").length;
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-[18px] font-semibold text-[var(--off-white)]">
+          Log <span className="body-dark tnum text-[14px] font-normal">({log.length} entries: {clean} clean, {log.length - clean} blocked)</span>
+        </h2>
+        <div className="flex gap-2">
+          <button type="button" className="btn btn-sm btn-light" disabled={!log.length} onClick={onCopy}>
+            {copied ? "Copied" : "Copy log"}
+          </button>
+          <button type="button" className="btn btn-sm btn-light" disabled={!log.length} onClick={onClear}>
+            Clear log
+          </button>
+        </div>
+      </div>
+      {log.length === 0 ? (
+        <p className="body-dark text-[14px]">No verdicts yet. Build a variant, sign it, then record what Phantom showed.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="body-dark w-full text-left text-[12.5px] tnum">
+            <thead className="text-[var(--off-white)]">
+              <tr>
+                {["Time", "Variant", "Pay token", "Routing", "Route", "Accounts", "Wraps SOL", "Creates / closes", "Size", "Compute used", "Wallet", "Verdict"].map((h) => (
+                  <th key={h} className="border-b border-white/15 px-2 py-1 font-semibold whitespace-nowrap">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {log.map((e, i) => (
+                <tr key={i} className="align-top">
+                  <td className="border-b border-white/8 px-2 py-1">{e.at}</td>
+                  <td className="border-b border-white/8 px-2 py-1">{e.variant}</td>
+                  <td className="border-b border-white/8 px-2 py-1">{e.token}</td>
+                  <td className="border-b border-white/8 px-2 py-1">{e.routing}</td>
+                  <td className="border-b border-white/8 px-2 py-1">{e.route}</td>
+                  <td className="border-b border-white/8 px-2 py-1">{e.accounts ?? "-"}</td>
+                  <td className="border-b border-white/8 px-2 py-1">{e.wrapsSol}</td>
+                  <td className="border-b border-white/8 px-2 py-1">{e.createsCloses}</td>
+                  <td className="border-b border-white/8 px-2 py-1">{e.bytes ?? "-"}</td>
+                  <td className="border-b border-white/8 px-2 py-1">{e.computeUsed?.toLocaleString("en-US") ?? "-"}</td>
+                  <td className="border-b border-white/8 px-2 py-1">{e.signed}</td>
+                  <td className={`border-b border-white/8 px-2 py-1 font-semibold ${e.verdict === "clean" ? "text-[var(--off-white)]" : ""}`}>{e.verdict}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 

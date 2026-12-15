@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   } catch {
     return jsonError(400, "invalid_body", "Send a JSON object: { variant, mint, payer }.");
   }
-  if (!isDebugVariant(body.variant)) return jsonError(400, "invalid_variant", "'variant' must be one of A to G.");
+  if (!isDebugVariant(body.variant)) return jsonError(400, "invalid_variant", "'variant' must be one of A, U, B, C, D, E, F, G.");
   const mint = typeof body.mint === "string" ? parseSolanaAddress(body.mint.trim()) : null;
   if (!mint) return jsonError(400, "invalid_mint", "'mint' must be a base58 Solana mint address.");
   const payer = typeof body.payer === "string" ? parseSolanaAddress(body.payer.trim()) : null;
