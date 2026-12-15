@@ -1,7 +1,7 @@
 // Response shapes of Slice's own API routes. Shared by the routes and the screens.
 import type { CatalogueItem, Currency } from "@/lib/catalogue";
 import type { Requirement } from "@/lib/fee-requirement";
-import type { RouteHop, RoutingMode, RoutingReason } from "@/lib/swap-routing";
+import type { RouteHop, RoutingMode } from "@/lib/swap-routing";
 
 /** A price in both currencies Slice sells in. */
 export type FiatPrice = { usd: number; eur: number };
@@ -140,13 +140,18 @@ export type PrepareResponse = {
         slippageBps: number;
         priceImpactPct: number;
         venues: string[];
-        /** Which routing built this swap: the conservative allow-list, or unrestricted as the fallback. */
+        /** Routing of the chosen candidate (the conservative allow-list or unrestricted); size decides, this breaks ties. */
         routing: RoutingMode;
-        routingReason: RoutingReason;
-        /** Extra input the allow-list route cost over unrestricted routing (basis points), when both were quoted. */
-        extraCostBps: number | null;
+        /** Jupiter maxBytes the swap was built under. */
+        maxBytes: number;
+        /** Extra input over the cheapest candidate, in basis points. */
+        extraCostBps: number;
+        /** Number of candidates compared. */
+        candidates: number;
         hops: RouteHop[];
       };
+  /** Final serialized size of the transaction, against Slice's target (Phantom flags larger ones). */
+  size: { bytes: number; target: number; overTarget: boolean; sliceLookupTable: boolean };
   /** True when this transaction also creates Slice's USDC account (the payer funds its rent). */
   createsSliceUsdcAccount: boolean;
   /** SOL (lamports) the payer needs besides the amount it pays, for this exact transaction. */

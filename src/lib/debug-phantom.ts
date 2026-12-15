@@ -1,18 +1,33 @@
 // /debug/phantom: transaction variants for checking what Phantom's approval screen shows. Portable
 // (shared by the API route, the page and the tests). The page only ever asks the wallet to SIGN;
 // it never sends or broadcasts anything, and the debug route creates no quote, hold or order.
-import type { RouteHop, RoutingMode, RoutingReason } from "@/lib/swap-routing";
+import type { RouteHop, RoutingMode } from "@/lib/swap-routing";
 
 export const DEBUG_VARIANTS = [
   {
     id: "A",
     label: "A. Production",
-    description: "Built by the production builder itself (buildPaymentTransaction), with its conservative routing and fallback: always what checkout sends.",
+    description: "Built by the production builder itself (buildPaymentTransaction): the smallest candidate within the cost margin, aiming at 650 bytes. Always what checkout sends.",
   },
   {
     id: "U",
-    label: "U. Unrestricted routing (control)",
-    description: "Same payment as A through the same builder, but Jupiter may route through any venue (the routing checkout used before the allow-list).",
+    label: "U. Unrestricted routing only",
+    description: "Same payment and builder as A, but every candidate uses unrestricted Jupiter routing (no allow-list).",
+  },
+  {
+    id: "S",
+    label: "S. Smallest possible",
+    description: "The production builder asked for the smallest transaction it can make: keeps requesting smaller Jupiter swaps until none is left.",
+  },
+  {
+    id: "P1",
+    label: "P1. Smallest, padded to about 700 bytes",
+    description: "Variant S with the memo padded so the whole transaction is about 700 bytes. Nothing else changes: the size test.",
+  },
+  {
+    id: "P2",
+    label: "P2. Smallest, padded to about 740 bytes",
+    description: "Variant S with the memo padded so the whole transaction is about 740 bytes. Nothing else changes: the size test.",
   },
   {
     id: "B",
@@ -62,17 +77,23 @@ export type DebugVariantResult = {
   lookupTables?: number;
   instructions?: string[];
   route?: RouteDiagnostics;
+  size?: SizeDiagnostics;
   simulation?: { ok: boolean; err: string | null; unitsConsumed: number | null; logs: string[] };
 };
 
 /** The route a build took and what its transaction does to token accounts (instruction level). */
 export type RouteDiagnostics = {
   kind: "swap" | "transfer";
-  /** Conservative allow-list or unrestricted, and why (null for a plain transfer). */
+  /** Conservative allow-list or unrestricted (null for a plain transfer). */
   routing: RoutingMode | null;
-  routingReason: RoutingReason | null;
-  /** Extra input the allow-list route cost over unrestricted routing, in basis points, when both were quoted. */
+  /** Jupiter maxBytes the swap was built under. */
+  maxBytes: number | null;
+  /** Extra input over the cheapest candidate, in basis points (production builds). */
   extraCostBps: number | null;
+  /** Candidates the production builder compared. */
+  candidates: number | null;
+  /** Raw input paid and USDC expected out, for comparing against other routes. */
+  amounts: { in: string; out: string } | null;
   hops: RouteHop[];
   accounts: { total: number; static: number; viaLookup: number };
   wrapsSol: boolean;
@@ -81,6 +102,30 @@ export type RouteDiagnostics = {
   creates: string[];
   closes: string[];
 };
+
+/** Where a transaction's bytes go. */
+export type SizeDiagnostics = {
+  /** Serialized size, as the wallet receives it. */
+  bytes: number;
+  target: number;
+  /** 32 bytes each. */
+  staticKeys: number;
+  /** 1 byte each, plus 34 bytes per lookup table. */
+  lookupKeys: number;
+  lookupTables: number;
+  /** Whether Slice's own lookup table is one of them. */
+  sliceLookupTable: boolean;
+  /** Bytes of each instruction in the message, in order (program index, accounts, data). */
+  instructionBytes: number[];
+  /** Bytes the memo was padded by (variants P1 and P2). */
+  memoPadding: number;
+};
+
+/** Bytes one compiled instruction takes in a message: program index, account indexes, data. */
+export function instructionBytes(accounts: number, dataLength: number): number {
+  const compact = (n: number) => (n < 0x80 ? 1 : n < 0x4000 ? 2 : 3);
+  return 1 + compact(accounts) + accounts + compact(dataLength) + dataLength;
+}
 
 // ---------- the running log (kept in the page; copied out as plain text) ----------
 
@@ -93,9 +138,12 @@ export type LogEntry = {
   routing: string;
   route: string;
   accounts: number | null;
+  staticKeys: number | null;
+  lookupKeys: number | null;
   wrapsSol: string;
   createsCloses: string;
   bytes: number | null;
+  instructionBytes: string;
   computeUsed: number | null;
   signed: "signed" | "cancelled" | "error";
   verdict: Verdict;
@@ -108,12 +156,15 @@ export function logEntryFrom(r: DebugVariantResult, token: string, signed: LogEn
     at: at.toISOString().slice(11, 19),
     variant: r.variant,
     token,
-    routing: route?.routing ? `${route.routing}${route.routingReason && route.routingReason !== "conservative" ? ` (${route.routingReason})` : ""}` : route?.kind === "transfer" ? "transfer" : "-",
+    routing: route?.routing ? `${route.routing}${route.maxBytes ? ` @${route.maxBytes}` : ""}` : route?.kind === "transfer" ? "transfer" : "-",
     route: route ? (route.hops.length ? route.hops.map((h) => `${h.label}${h.percent !== 100 ? ` ${h.percent}%` : ""}`).join(" > ") : "USDC transfer") : "-",
     accounts: route?.accounts.total ?? null,
+    staticKeys: r.size?.staticKeys ?? null,
+    lookupKeys: r.size?.lookupKeys ?? null,
     wrapsSol: !route ? "-" : route.wrapsSol || route.unwrapsSol ? [route.wrapsSol && "wraps", route.unwrapsSol && "unwraps"].filter(Boolean).join("+") : "no",
     createsCloses: !route ? "-" : [...route.creates.map((c) => `+${c}`), ...route.closes.map((c) => `-${c}`)].join("; ") || "none",
     bytes: r.bytes ?? null,
+    instructionBytes: r.size ? r.size.instructionBytes.join(",") : "-",
     computeUsed: r.simulation?.unitsConsumed ?? null,
     signed,
     verdict,
@@ -127,9 +178,12 @@ const LOG_COLUMNS: [keyof LogEntry, string][] = [
   ["routing", "routing"],
   ["route", "route"],
   ["accounts", "accounts"],
+  ["staticKeys", "static keys"],
+  ["lookupKeys", "lookup keys"],
   ["wrapsSol", "wraps SOL"],
   ["createsCloses", "creates/closes accounts"],
   ["bytes", "size"],
+  ["instructionBytes", "bytes per instruction"],
   ["computeUsed", "compute used"],
   ["signed", "wallet"],
   ["verdict", "verdict"],

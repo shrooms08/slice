@@ -10,8 +10,9 @@ import {
   type AddressLookupTableAccount,
   type TransactionInstruction,
 } from "@solana/web3.js";
-import { DEBUG_VARIANTS, type DebugVariantId, type DebugVariantResult, type RouteDiagnostics } from "@/lib/debug-phantom";
-import { routeHops, type RouteHop, type RoutingChoice } from "@/lib/swap-routing";
+import { DEBUG_VARIANTS, instructionBytes, type DebugVariantId, type DebugVariantResult, type RouteDiagnostics, type SizeDiagnostics } from "@/lib/debug-phantom";
+import { routeHops, TARGET_TX_BYTES, type RouteHop, type RoutingMode } from "@/lib/swap-routing";
+import { sliceLookupTableAddress } from "@/lib/server/env";
 import { WRAPPED_SOL_MINT } from "@/lib/server/coingecko";
 import { memoFor } from "@/lib/payment-verdict";
 import { TEST_PRICE_USD, USDC_DECIMALS, USDC_MINT } from "@/lib/payment";
@@ -74,7 +75,9 @@ function describe(ix: { programIdIndex: number; accountKeyIndexes: number[]; dat
 }
 
 /** How a variant's transaction pays: a USDC transfer, or a Jupiter swap with its routing. */
-type RouteInfo = { kind: "transfer" } | { kind: "swap"; routing: RoutingChoice; hops: RouteHop[] };
+type RouteInfo =
+  | { kind: "transfer" }
+  | { kind: "swap"; mode: RoutingMode; maxBytes: number; extraCostBps: number | null; candidates: number | null; hops: RouteHop[]; amounts: { in: string; out: string } };
 
 type Ctx = { payer: PublicKey; slice: PublicKey; input: InputToken };
 
@@ -115,9 +118,11 @@ function diagnose(tx: VersionedTransaction, key: (i: number) => string, ctx: Ctx
   }
   return {
     kind: info.kind,
-    routing: info.kind === "swap" ? info.routing.mode : null,
-    routingReason: info.kind === "swap" ? info.routing.reason : null,
-    extraCostBps: info.kind === "swap" ? info.routing.extraCostBps : null,
+    routing: info.kind === "swap" ? info.mode : null,
+    maxBytes: info.kind === "swap" ? info.maxBytes : null,
+    extraCostBps: info.kind === "swap" ? info.extraCostBps : null,
+    candidates: info.kind === "swap" ? info.candidates : null,
+    amounts: info.kind === "swap" ? info.amounts : null,
     hops: info.kind === "swap" ? info.hops : [],
     accounts: { total: m.staticAccountKeys.length + viaLookup, static: m.staticAccountKeys.length, viaLookup },
     wrapsSol,
@@ -127,8 +132,48 @@ function diagnose(tx: VersionedTransaction, key: (i: number) => string, ctx: Ctx
   };
 }
 
+/** Where the transaction's bytes go: static keys, lookup table keys, each instruction. */
+function sizeOf(tx: VersionedTransaction, memoPadding: number): SizeDiagnostics {
+  const m = tx.message;
+  const sliceAlt = sliceLookupTableAddress();
+  return {
+    bytes: tx.serialize().length,
+    target: TARGET_TX_BYTES,
+    staticKeys: m.staticAccountKeys.length,
+    lookupKeys: m.addressTableLookups.reduce((sum, l) => sum + l.writableIndexes.length + l.readonlyIndexes.length, 0),
+    lookupTables: m.addressTableLookups.length,
+    sliceLookupTable: !!sliceAlt && m.addressTableLookups.some((l) => l.accountKey.toBase58() === sliceAlt),
+    instructionBytes: m.compiledInstructions.map((ix) => instructionBytes(ix.accountKeyIndexes.length, ix.data.length)),
+    memoPadding,
+  };
+}
+
+const PROBE_BLOCKHASH = "11111111111111111111111111111111";
+const compiledBytes = (built: BuiltTransaction, instructions: TransactionInstruction[]) =>
+  new VersionedTransaction(new TransactionMessage({ payerKey: built.feePayer, recentBlockhash: PROBE_BLOCKHASH, instructions }).compileToV0Message(built.alts)).serialize().length;
+
+/**
+ * The same transaction with its memo padded (spaces then dots after the reference) so the whole
+ * serialized transaction is `target` bytes. Nothing else changes; the memo stays valid UTF-8.
+ */
+function padMemo(built: BuiltTransaction, target: number): { built: BuiltTransaction; padding: number } {
+  const at = built.instructions.findIndex((ix) => ix.programId.equals(MEMO_PROGRAM_ID));
+  if (at < 0) return { built, padding: 0 };
+  const text = Buffer.from(built.instructions[at].data).toString("utf8");
+  let padding = Math.max(0, target - built.bytes);
+  let instructions = built.instructions;
+  // The memo's length prefix grows from 1 to 2 bytes past 127 bytes of data: adjust and re-measure.
+  for (let i = 0; i < 3; i++) {
+    instructions = built.instructions.map((ix, j) => (j === at ? memoIx(`${text} ${".".repeat(Math.max(0, padding - 1))}`) : ix));
+    const bytes = compiledBytes(built, instructions);
+    if (bytes === target || padding === 0) break;
+    padding = Math.max(0, padding + target - bytes);
+  }
+  return { built: { ...built, instructions, bytes: compiledBytes(built, instructions) }, padding };
+}
+
 /** Fresh blockhash, compile, simulate (sigVerify false, own blockhash). Never throws on a failed simulation. */
-async function finish(built: BuiltTransaction, ctx: Ctx, info: RouteInfo, base: Omit<DebugVariantResult, "buildable">): Promise<DebugVariantResult> {
+async function finish(built: BuiltTransaction, ctx: Ctx, info: RouteInfo, base: Omit<DebugVariantResult, "buildable">, memoPadding = 0): Promise<DebugVariantResult> {
   const { payer } = ctx;
   const { blockhash } = await rpc().getLatestBlockhash("confirmed");
   const tx = new VersionedTransaction(
@@ -152,20 +197,21 @@ async function finish(built: BuiltTransaction, ctx: Ctx, info: RouteInfo, base: 
     lookupTables: m.addressTableLookups.length,
     instructions: m.compiledInstructions.map((ix) => describe(ix, key)),
     route: diagnose(tx, key, ctx, info),
+    size: sizeOf(tx, memoPadding),
     simulation: { ok: !sim.value.err, err: sim.value.err ? JSON.stringify(sim.value.err) : null, unitsConsumed: sim.value.unitsConsumed ?? null, logs: (sim.value.logs ?? []).slice(-8) },
   };
 }
 
 /** The production swap (sized like /api/pay/prepare) to a USDC account, for one Jupiter size target. */
 async function swapTo(input: InputToken, usdcDueRaw: bigint, payer: PublicKey, destination: PublicKey, maxBytes: number) {
-  const { build: swap, routing } = await sizeSwap(input, TEST_PRICE_USD, usdcDueRaw, payer.toBase58(), destination.toBase58(), maxBytes);
+  const { build: swap, mode } = await sizeSwap(input, TEST_PRICE_USD, usdcDueRaw, payer.toBase58(), destination.toBase58(), maxBytes);
   const ixs = [
     ...swap.setupInstructions.map(fromJupiter),
     fromJupiter(swap.swapInstruction),
     ...(swap.cleanupInstruction ? [fromJupiter(swap.cleanupInstruction)] : []),
     ...swap.otherInstructions.map(fromJupiter),
   ];
-  return { swap, routing, ixs, alts: lookupTables(swap.addressesByLookupTableAddress) };
+  return { swap, mode, ixs, alts: lookupTables(swap.addressesByLookupTableAddress) };
 }
 
 /** Builds one variant for a payer and pay token. */
@@ -192,16 +238,19 @@ export async function buildDebugVariant(variant: DebugVariantId, mint: string, p
   const ctx: Ctx = { payer, slice, input };
   let built: BuiltTransaction | null = null;
   let info: RouteInfo = { kind: "transfer" };
-  if (variant === "A" || variant === "U" || variant === "E" || variant === "F") {
+  let memoPadding = 0;
+  if (variant === "A" || variant === "U" || variant === "S" || variant === "P1" || variant === "P2" || variant === "E" || variant === "F") {
     // The production builder itself (buildPaymentTransaction), so A can never drift from what
-    // /api/pay/prepare builds. U is the same with unrestricted routing; E and F change one thing on top of A.
+    // /api/pay/prepare builds. U limits it to unrestricted routing, S asks it for the smallest
+    // transaction, P1 and P2 pad S's memo to a set size; E and F change one thing on top of A.
     try {
       const routing = variant === "U" ? "unrestricted" : "auto";
-      const payment = await buildPaymentTransaction({ mint, payer, usdDue: TEST_PRICE_USD, usdcDueRaw, refId: newReferenceId(), routing });
+      const size = variant === "S" || variant === "P1" || variant === "P2" ? "smallest" : "target";
+      const payment = await buildPaymentTransaction({ mint, payer, usdDue: TEST_PRICE_USD, usdcDueRaw, refId: newReferenceId(), routing, size });
       built = payment.built;
       if (payment.route.kind === "jupiter") {
         const r = payment.route;
-        info = { kind: "swap", routing: { mode: r.routing, reason: r.routingReason, extraCostBps: r.extraCostBps }, hops: r.hops };
+        info = { kind: "swap", mode: r.routing, maxBytes: r.maxBytes, extraCostBps: r.extraCostBps, candidates: r.candidates, hops: r.hops, amounts: { in: payment.payRaw.toString(), out: r.expectedUsdcOutRaw } };
       }
     } catch (e) {
       const pe = toPaymentError(e);
@@ -209,6 +258,7 @@ export async function buildDebugVariant(variant: DebugVariantId, mint: string, p
       throw e;
     }
     if (variant === "E") built = { ...built, instructions: built.instructions.filter((ix) => !ix.programId.equals(MEMO_PROGRAM_ID)) };
+    if (variant === "P1" || variant === "P2") ({ built, padding: memoPadding } = padMemo(built, variant === "P1" ? 700 : 740));
   }
 
   // C, D and G are assembled here (as /api/pay/prepare: a route of at most 900 bytes, then 750,
@@ -221,7 +271,7 @@ export async function buildDebugVariant(variant: DebugVariantId, mint: string, p
       instructions: variant === "D" ? [ownAta, ...createSliceUsdc, ...s.ixs, payUsdc, memo] : [ownAta, ...s.ixs],
       alts: s.alts,
       suggestions: [recommendedComputeUnitPrice(s.swap)],
-      info: { kind: "swap", routing: s.routing, hops: routeHops(s.swap.routePlan) },
+      info: { kind: "swap", mode: s.mode, maxBytes, extraCostBps: null, candidates: null, hops: routeHops(s.swap.routePlan), amounts: { in: s.swap.inAmount, out: s.swap.outAmount } },
     };
   };
   for (const maxBytes of built ? [] : SWAP_MAX_BYTES) {
@@ -248,7 +298,7 @@ export async function buildDebugVariant(variant: DebugVariantId, mint: string, p
         .map((ix) => (isBudget(ix, 2) ? ComputeBudgetProgram.setComputeUnitLimit({ units: previousLimit }) : ix)),
     };
   }
-  const result = await finish(built, ctx, info, base);
+  const result = await finish(built, ctx, info, base, memoPadding);
   if (result.bytes != null && !withinSafeSize(result.bytes)) result.reason = `Larger than the 1032-byte safe size (${result.bytes} bytes).`;
   return result;
 }

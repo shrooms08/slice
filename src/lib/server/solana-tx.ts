@@ -184,6 +184,42 @@ export async function recentPriorityFee(accounts: PublicKey[]): Promise<number> 
 // Placeholder blockhash for the simulation probe: simulation replaces it with a recent one.
 const PROBE_BLOCKHASH = "11111111111111111111111111111111";
 
+/**
+ * The three compute budget instructions every payment carries, first: compute unit limit, price,
+ * loaded account data limit. The protocol allows one of each and no combined form, so three
+ * instructions (28 bytes, plus the program's static key) is the minimum for explicit limits.
+ */
+export function budgetInstructions(computeUnitLimit: number, computeUnitPrice: number, loadedAccountsDataLimit: number): TransactionInstruction[] {
+  return [
+    ComputeBudgetProgram.setComputeUnitLimit({ units: computeUnitLimit }),
+    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: computeUnitPrice }),
+    new TransactionInstruction({ programId: ComputeBudgetProgram.programId, keys: [], data: Buffer.from(loadedAccountsDataSizeLimitData(loadedAccountsDataLimit)) }),
+  ];
+}
+
+/**
+ * The exact serialized size the payment transaction will have, before it is simulated: the
+ * instructions after the compute budget instructions (whose sizes do not depend on their values),
+ * compiled with each candidate set of lookup tables. Returns the smallest, or null when none fits
+ * in a transaction at all.
+ */
+export function smallestCompile(
+  feePayer: PublicKey,
+  instructions: TransactionInstruction[],
+  altSets: AddressLookupTableAccount[][],
+): { alts: AddressLookupTableAccount[]; bytes: number } | null {
+  let best: { alts: AddressLookupTableAccount[]; bytes: number } | null = null;
+  for (const alts of altSets) {
+    try {
+      const bytes = compile(feePayer, PROBE_BLOCKHASH, [...budgetInstructions(CU_LIMIT_MAX, 1, 1), ...instructions], alts).serialize().length;
+      if (!best || bytes < best.bytes) best = { alts, bytes };
+    } catch {
+      // web3.js throws when the compiled transaction is over the size limit.
+    }
+  }
+  return best;
+}
+
 /** Turns a failed simulation into a SimulationError with a plain message. */
 function simulationError(err: unknown, logs: string[]): SimulationError {
   const text = `${JSON.stringify(err)} ${logs.join(" ")}`;
@@ -231,12 +267,7 @@ export async function buildAndSimulate(opts: {
   const computeUnitLimit = computeUnitLimitFor(unitsConsumed);
   const computeUnitPrice = cappedComputeUnitPrice(opts.priceSuggestions, computeUnitLimit);
   const loadedAccountsDataLimit = loadedAccountsDataLimitFor(loadedBytes);
-  const instructions = [
-    ComputeBudgetProgram.setComputeUnitLimit({ units: computeUnitLimit }),
-    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: computeUnitPrice }),
-    new TransactionInstruction({ programId: ComputeBudgetProgram.programId, keys: [], data: Buffer.from(loadedAccountsDataSizeLimitData(loadedAccountsDataLimit)) }),
-    ...opts.instructions,
-  ];
+  const instructions = [...budgetInstructions(computeUnitLimit, computeUnitPrice, loadedAccountsDataLimit), ...opts.instructions];
   const transaction = compile(opts.feePayer, PROBE_BLOCKHASH, instructions, alts);
   return {
     feePayer: opts.feePayer,

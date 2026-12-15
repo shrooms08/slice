@@ -2,7 +2,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { budgetOf, DEBUG_VARIANTS, debugAllowed, diffInstructions, formatLog, isDebugVariant, logEntryFrom, type DebugVariantResult, type IxFingerprint } from "./debug-phantom.ts";
+import {
+  budgetOf,
+  DEBUG_VARIANTS,
+  debugAllowed,
+  diffInstructions,
+  formatLog,
+  instructionBytes,
+  isDebugVariant,
+  logEntryFrom,
+  type DebugVariantResult,
+  type IxFingerprint,
+} from "./debug-phantom.ts";
 
 const SRC = new URL("..", import.meta.url).pathname; // src/
 const read = (p: string) => readFileSync(join(SRC, p), "utf8");
@@ -54,8 +65,8 @@ test("the debug page is not linked from the site", () => {
   assert.match(read("app/debug/phantom/page.tsx"), /robots: \{ index: false, follow: false/);
 });
 
-test("variants A, U and B to G, each with a label and a description; v1 is reported, not faked", () => {
-  assert.deepEqual(DEBUG_VARIANTS.map((v) => v.id), ["A", "U", "B", "C", "D", "E", "F", "G"]);
+test("variants A, U, S, P1, P2 and B to G, each with a label and a description; v1 is reported, not faked", () => {
+  assert.deepEqual(DEBUG_VARIANTS.map((v) => v.id), ["A", "U", "S", "P1", "P2", "B", "C", "D", "E", "F", "G"]);
   for (const v of DEBUG_VARIANTS) assert.ok(v.label.length > 3 && v.description.length > 20, v.id);
   assert.equal(isDebugVariant("B"), true);
   assert.equal(isDebugVariant("Z"), false);
@@ -64,11 +75,27 @@ test("variants A, U and B to G, each with a label and a description; v1 is repor
 
 test("variant A is built by the production builder itself (it cannot drift from checkout)", () => {
   const builder = code("lib/server/debug-phantom.ts");
-  assert.match(builder, /if \(variant === "A" \|\| variant === "U" \|\| variant === "E" \|\| variant === "F"\) \{[\s\S]*?await buildPaymentTransaction\(/);
+  assert.match(builder, /if \(variant === "A" \|\| variant === "U" \|\| variant === "S" \|\| variant === "P1" \|\| variant === "P2" \|\| variant === "E" \|\| variant === "F"\) \{[\s\S]*?await buildPaymentTransaction\(/);
   assert.match(code("lib/server/pay.ts"), /await buildPaymentTransaction\(\{ mint, payer, usdDue, usdcDueRaw, refId \}\)/);
   // A uses production routing ("auto"); only U asks for unrestricted routing.
   assert.match(builder, /const routing = variant === "U" \? "unrestricted" : "auto";/);
-  assert.match(builder, /buildPaymentTransaction\(\{ mint, payer, usdDue: TEST_PRICE_USD, usdcDueRaw, refId: newReferenceId\(\), routing \}\)/);
+  assert.match(builder, /const size = variant === "S" \|\| variant === "P1" \|\| variant === "P2" \? "smallest" : "target";/);
+  assert.match(builder, /buildPaymentTransaction\(\{ mint, payer, usdDue: TEST_PRICE_USD, usdcDueRaw, refId: newReferenceId\(\), routing, size \}\)/);
+});
+
+test("P1 and P2 pad only the memo of the smallest build, to 700 and 740 bytes", () => {
+  const builder = code("lib/server/debug-phantom.ts");
+  assert.match(builder, /if \(variant === "P1" \|\| variant === "P2"\) \(\{ built, padding: memoPadding \} = padMemo\(built, variant === "P1" \? 700 : 740\)\);/);
+  // padMemo replaces the memo instruction and nothing else.
+  assert.match(builder, /built\.instructions\.map\(\(ix, j\) => \(j === at \? memoIx\(/);
+});
+
+test("bytes per instruction: program index, account indexes, data, with compact lengths", () => {
+  assert.equal(instructionBytes(0, 5), 8); // SetComputeUnitLimit
+  assert.equal(instructionBytes(0, 9), 12); // SetComputeUnitPrice
+  assert.equal(instructionBytes(0, 22), 25); // the 22-byte memo
+  assert.equal(instructionBytes(6, 1), 10); // CreateIdempotent
+  assert.equal(instructionBytes(0, 128), 132); // the data length takes 2 bytes from 128
 });
 
 test("the page offers verdict buttons, a copyable log and a five-in-a-row run", () => {
@@ -89,8 +116,10 @@ test("the log row and its plain-text copy", () => {
     route: {
       kind: "swap",
       routing: "conservative",
-      routingReason: "conservative",
+      maxBytes: 600,
       extraCostBps: 0.5,
+      candidates: 3,
+      amounts: { in: "150000", out: "20480" },
       hops: [{ label: "Raydium CLMM", pool: "8sLb", inputMint: "So11", outputMint: "EPjF", percent: 100 }],
       accounts: { total: 38, static: 12, viaLookup: 26 },
       wrapsSol: true,
@@ -98,39 +127,43 @@ test("the log row and its plain-text copy", () => {
       creates: ["your wrapped SOL account (if missing)"],
       closes: ["your wrapped SOL account"],
     },
+    size: { bytes: 702, target: 650, staticKeys: 11, lookupKeys: 10, lookupTables: 1, sliceLookupTable: false, instructionBytes: [8, 12, 8, 10, 17, 5, 10, 64, 7, 25], memoPadding: 0 },
   };
   const e = logEntryFrom(result, "SOL", "signed", "blocked", new Date("2026-12-15T10:11:12Z"));
   assert.deepEqual(e, {
     at: "10:11:12",
     variant: "A",
     token: "SOL",
-    routing: "conservative",
+    routing: "conservative @600",
     route: "Raydium CLMM",
     accounts: 38,
+    staticKeys: 11,
+    lookupKeys: 10,
     wrapsSol: "wraps+unwraps",
     createsCloses: "+your wrapped SOL account (if missing); -your wrapped SOL account",
     bytes: 702,
+    instructionBytes: "8,12,8,10,17,5,10,64,7,25",
     computeUsed: 81_234,
     signed: "signed",
     verdict: "blocked",
   });
   const fallback = logEntryFrom(
-    { ...result, variant: "U", route: { ...result.route!, routing: "unrestricted", routingReason: "requested", hops: [{ ...result.route!.hops[0], label: "Meteora DLMM", percent: 52.79 }, { ...result.route!.hops[0], label: "Perps", percent: 47.21 }], wrapsSol: false, unwrapsSol: false, creates: [], closes: [] } },
+    { ...result, variant: "U", size: undefined, route: { ...result.route!, routing: "unrestricted", maxBytes: 900, hops: [{ ...result.route!.hops[0], label: "Meteora DLMM", percent: 52.79 }, { ...result.route!.hops[0], label: "Perps", percent: 47.21 }], wrapsSol: false, unwrapsSol: false, creates: [], closes: [] } },
     "SOL",
     "cancelled",
     "clean",
     new Date("2026-12-15T10:12:00Z"),
   );
-  assert.equal(fallback.routing, "unrestricted (requested)");
+  assert.equal(fallback.routing, "unrestricted @900");
   assert.equal(fallback.route, "Meteora DLMM 52.79% > Perps 47.21%");
   assert.equal(fallback.createsCloses, "none");
   const text = formatLog([e, fallback]);
   assert.equal(
     text,
     [
-      "time (UTC) | variant | pay token | routing | route | accounts | wraps SOL | creates/closes accounts | size | compute used | wallet | verdict",
-      "10:11:12 | A | SOL | conservative | Raydium CLMM | 38 | wraps+unwraps | +your wrapped SOL account (if missing); -your wrapped SOL account | 702 | 81234 | signed | blocked",
-      "10:12:00 | U | SOL | unrestricted (requested) | Meteora DLMM 52.79% > Perps 47.21% | 38 | no | none | 702 | 81234 | cancelled | clean",
+      "time (UTC) | variant | pay token | routing | route | accounts | static keys | lookup keys | wraps SOL | creates/closes accounts | size | bytes per instruction | compute used | wallet | verdict",
+      "10:11:12 | A | SOL | conservative @600 | Raydium CLMM | 38 | 11 | 10 | wraps+unwraps | +your wrapped SOL account (if missing); -your wrapped SOL account | 702 | 8,12,8,10,17,5,10,64,7,25 | 81234 | signed | blocked",
+      "10:12:00 | U | SOL | unrestricted @900 | Meteora DLMM 52.79% > Perps 47.21% | 38 | - | - | no | none | 702 | - | 81234 | cancelled | clean",
       "2 entries: 1 clean, 1 blocked",
     ].join("\n"),
   );

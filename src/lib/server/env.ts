@@ -52,6 +52,14 @@ export function jupiterApiKey(): string | null {
   return process.env.JUPITER_API_KEY?.trim() || null;
 }
 
+/**
+ * Optional: Slice's own address lookup table (created once with npm run alt:create). When set,
+ * payment transactions load Slice's recurring accounts through it, which makes them smaller.
+ */
+export function sliceLookupTableAddress(): string | null {
+  return process.env.SLICE_LOOKUP_TABLE_ADDRESS?.trim() || null;
+}
+
 /** Upstash Redis (REST) settings from the Vercel/Upstash integration. */
 export function kvConfig(): { url: string; token: string } {
   const url = process.env.KV_REST_API_URL?.trim();

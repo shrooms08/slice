@@ -20,6 +20,7 @@ import {
   type IxFingerprint,
   type LogEntry,
   type RouteDiagnostics,
+  type SizeDiagnostics,
   type Verdict,
   type WalletDiff,
 } from "@/lib/debug-phantom";
@@ -237,10 +238,14 @@ export function PhantomDebug() {
                       <p className="body-dark tnum">
                         Version {String(r.version)} · {r.bytes} bytes · {r.signers} signer{r.signers === 1 ? "" : "s"} · fee payer is you: {r.feePayerIsUser ? "yes" : "no"} · lookup tables: {r.lookupTables}
                       </p>
+                      {r.size && <SizeDetails size={r.size} />}
                       {r.route && <RouteDetails route={r.route} />}
                       <ol className="body-dark list-decimal pl-5 font-mono text-[12.5px]">
                         {r.instructions?.map((ix, i) => (
-                          <li key={i}>{ix}</li>
+                          <li key={i}>
+                            {ix}
+                            {r.size && <span className="text-[var(--grey-200)]"> · {r.size.instructionBytes[i]} B</span>}
+                          </li>
                         ))}
                       </ol>
                     </>
@@ -295,17 +300,12 @@ const shortAddr = (a: string) => (a ? `${a.slice(0, 4)}…${a.slice(-4)}` : "?")
 
 /** The route a build took: routing mode, each hop with its pool, accounts and token-account effects. */
 function RouteDetails({ route: d }: { route: RouteDiagnostics }) {
-  const reason: Record<string, string> = {
-    conservative: "allow-list route",
-    no_conservative_route: "no allow-list route, fell back",
-    conservative_costs_more: "allow-list route cost more than the margin, fell back",
-    requested: "unrestricted on request",
-  };
   return (
     <div className="flex flex-col gap-1 rounded-2xl border border-white/10 p-3 text-[13px]">
       <p className="font-semibold text-[var(--off-white)]">
-        Route: {d.kind === "transfer" ? "direct USDC transfer, no swap" : `${d.routing} routing (${reason[d.routingReason ?? ""] ?? d.routingReason})`}
-        {d.extraCostBps != null && <span className="body-dark tnum font-normal"> · allow-list vs unrestricted: {(d.extraCostBps / 100).toFixed(3)}% extra input</span>}
+        Route: {d.kind === "transfer" ? "direct USDC transfer, no swap" : `${d.routing} routing, Jupiter maxBytes ${d.maxBytes}`}
+        {d.candidates != null && <span className="body-dark tnum font-normal"> · chosen from {d.candidates} candidates</span>}
+        {d.extraCostBps != null && <span className="body-dark tnum font-normal"> · {(d.extraCostBps / 100).toFixed(3)}% extra input over the cheapest</span>}
       </p>
       {d.hops.length > 0 && (
         <ol className="body-dark list-decimal pl-5 font-mono text-[12.5px]">
@@ -322,6 +322,23 @@ function RouteDetails({ route: d }: { route: RouteDiagnostics }) {
       </p>
       <p className="body-dark">Creates: {d.creates.length ? d.creates.join("; ") : "no token accounts"}</p>
       <p className="body-dark">Closes: {d.closes.length ? d.closes.join("; ") : "no token accounts"}</p>
+    </div>
+  );
+}
+
+/** Where the transaction's bytes go. */
+function SizeDetails({ size: z }: { size: SizeDiagnostics }) {
+  const over = z.bytes > z.target;
+  return (
+    <div className="flex flex-col gap-1 rounded-2xl border border-white/10 p-3 text-[13px]">
+      <p className="font-semibold text-[var(--off-white)] tnum">
+        Size: {z.bytes} bytes {over ? `(${z.bytes - z.target} over` : `(${z.target - z.bytes} under`} the {z.target}-byte target)
+        {z.memoPadding > 0 && <span className="body-dark font-normal"> · memo padded by {z.memoPadding} bytes</span>}
+      </p>
+      <p className="body-dark tnum">
+        Static keys: {z.staticKeys} ({z.staticKeys * 32} bytes) · keys from lookup tables: {z.lookupKeys} in {z.lookupTables} table{z.lookupTables === 1 ? "" : "s"}
+        {z.sliceLookupTable ? " (one is Slice's)" : ""} · instructions: {z.instructionBytes.reduce((a, b) => a + b, 0)} bytes
+      </p>
     </div>
   );
 }
@@ -351,7 +368,7 @@ function LogTable({ log, onCopy, copied, onClear }: { log: LogEntry[]; onCopy: (
           <table className="body-dark w-full text-left text-[12.5px] tnum">
             <thead className="text-[var(--off-white)]">
               <tr>
-                {["Time", "Variant", "Pay token", "Routing", "Route", "Accounts", "Wraps SOL", "Creates / closes", "Size", "Compute used", "Wallet", "Verdict"].map((h) => (
+                {["Time", "Variant", "Pay token", "Routing", "Route", "Accounts", "Static keys", "Lookup keys", "Wraps SOL", "Creates / closes", "Size", "Bytes per instruction", "Compute used", "Wallet", "Verdict"].map((h) => (
                   <th key={h} className="border-b border-white/15 px-2 py-1 font-semibold whitespace-nowrap">
                     {h}
                   </th>
@@ -367,9 +384,12 @@ function LogTable({ log, onCopy, copied, onClear }: { log: LogEntry[]; onCopy: (
                   <td className="border-b border-white/8 px-2 py-1">{e.routing}</td>
                   <td className="border-b border-white/8 px-2 py-1">{e.route}</td>
                   <td className="border-b border-white/8 px-2 py-1">{e.accounts ?? "-"}</td>
+                  <td className="border-b border-white/8 px-2 py-1">{e.staticKeys ?? "-"}</td>
+                  <td className="border-b border-white/8 px-2 py-1">{e.lookupKeys ?? "-"}</td>
                   <td className="border-b border-white/8 px-2 py-1">{e.wrapsSol}</td>
                   <td className="border-b border-white/8 px-2 py-1">{e.createsCloses}</td>
                   <td className="border-b border-white/8 px-2 py-1">{e.bytes ?? "-"}</td>
+                  <td className="border-b border-white/8 px-2 py-1 font-mono">{e.instructionBytes}</td>
                   <td className="border-b border-white/8 px-2 py-1">{e.computeUsed?.toLocaleString("en-US") ?? "-"}</td>
                   <td className="border-b border-white/8 px-2 py-1">{e.signed}</td>
                   <td className={`border-b border-white/8 px-2 py-1 font-semibold ${e.verdict === "clean" ? "text-[var(--off-white)]" : ""}`}>{e.verdict}</td>

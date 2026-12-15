@@ -16,7 +16,8 @@
     "images:readme": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/images-readme.mjs",
     "art:topo": "node scripts/topo-art.mjs",
     "catalogue:discover": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/catalogue-discover.mjs",
-    "gate:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gate-check.mjs"
+    "gate:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gate-check.mjs",
+    "alt:create": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/alt-create.mjs"
   },
   "dependencies": {
     "@solana/wallet-adapter-base": "^0.9.28",
