@@ -17,19 +17,7 @@ import { quoteCashback as quoteBoost } from "@/lib/orders/boost";
 import { QUOTE_TTL_MS, TEST_PRICE_USD, USDC_DECIMALS, USDC_MINT } from "@/lib/payment";
 import { rawToUi, uiToRaw, usdToUsdcRaw } from "@/lib/units";
 import { withinSafeSize } from "@/lib/tx-limits";
-import {
-  FIRST_MAX_BYTES,
-  MAX_SIZE_ROUNDS,
-  nextMaxBytes,
-  rankCandidates,
-  REFERENCE_MAX_BYTES,
-  routeControls,
-  routeHops,
-  TARGET_TX_BYTES,
-  type Candidate,
-  type RoutingMode,
-} from "@/lib/swap-routing";
-import { sliceLookupTable } from "@/lib/server/slice-lookup-table";
+import { isBlockedVenue, routeByTier, routeHops, tierControls, TIER_LABELS, type RoutingTier, type TierStep } from "@/lib/swap-routing";
 import { shortenAddress } from "@/lib/format";
 import { eurPerUsd, getCoinPrices, getOnchainPrices, getTokenInfo, SOL_COIN_ID, WRAPPED_SOL_MINT } from "@/lib/server/coingecko";
 import { isTestMode, sliceWalletAddress } from "@/lib/server/env";
@@ -58,7 +46,6 @@ import {
   memoIx,
   recentPriorityFee,
   SimulationError,
-  smallestCompile,
   writableAccounts,
   transferCheckedIx,
   type BuiltTransaction,
@@ -158,7 +145,10 @@ async function sizeQuote(quote: (amount: bigint) => Promise<JupiterBuild>, start
 const withinOverpay = (minOut: bigint, usdcDueRaw: bigint) =>
   minOut >= usdcDueRaw && minOut <= usdcDueRaw + (usdcDueRaw * BigInt(Math.round(MAX_OVERPAY * 10_000))) / 10_000n;
 
-const jupiterQuote = (input: InputToken, taker: string, destination: string, mode: RoutingMode, maxBytes: number, amount: bigint) =>
+/** Where a swap may route: the tiers in order (production), or one forced venue (the /debug/phantom venue picker). */
+export type SwapRouting = { tiers: "auto" } | { venue: string };
+
+const jupiterQuote = (input: InputToken, taker: string, destination: string, routing: RoutingTier | { venue: string }, maxBytes: number, amount: bigint) =>
   jupiterBuild({
     inputMint: input.mint,
     outputMint: USDC_MINT,
@@ -167,96 +157,49 @@ const jupiterQuote = (input: InputToken, taker: string, destination: string, mod
     slippageBps: SLIPPAGE_BPS,
     destinationTokenAccount: destination,
     maxBytes,
-    ...routeControls(mode),
+    ...tierControls(routing),
   });
 
+export type RoutedSwap = {
+  build: JupiterBuild;
+  /** The routing tier used, or "venue" when one venue was forced. */
+  tier: RoutingTier | "venue";
+  steps: TierStep[];
+  /** Jupiter quotes this swap took. */
+  quotes: number;
+};
+
 /**
- * A sized swap into `destination` at one Jupiter size target: the allow-list first, unrestricted
- * routing when it has no route. Used by the /debug/phantom variants that assemble their own
- * transaction (C, D, G); payments use buildPaymentTransaction.
+ * A sized swap into `destination`: the routing tiers in order (src/lib/swap-routing.ts), each
+ * accepted only if its output is within the overpay margin of the input's market value, then the
+ * input sized in that tier so the guaranteed USDC covers the amount due. One Jupiter quote when tier
+ * 1 has a route at the market price; two when it does not.
  */
-export async function sizeSwap(
+export async function routeSwap(
   input: InputToken,
   usdDue: number,
   usdcDueRaw: bigint,
   taker: string,
   destination: string,
   maxBytes: number,
-): Promise<{ build: JupiterBuild; mode: RoutingMode }> {
+  routing: SwapRouting = { tiers: "auto" },
+): Promise<RoutedSwap> {
   const start = startAmount(input, usdDue);
-  for (const mode of ["conservative", "unrestricted"] as const) {
-    const build = await sizeQuote((amount) => jupiterQuote(input, taker, destination, mode, maxBytes, amount), start, usdcDueRaw).catch(noRouteToNull);
-    if (build) return { build, mode };
-  }
-  throw new JupiterError("No route for this token", "no_route");
-}
-
-/** A payment transaction Slice could build around one Jupiter swap, with its exact final size. */
-type SwapCandidate = Candidate & { swap: JupiterBuild; instructions: TransactionInstruction[]; alts: AddressLookupTableAccount[] };
-
-/**
- * Builds the candidates for a swap payment, all quoted for the same input so their outputs compare
- * cost. Round 1: a small swap (FIRST_MAX_BYTES) under each routing mode. The reference, an
- * unrestricted swap at REFERENCE_MAX_BYTES, is added when no small route exists (the fallback) or
- * when the best small one pays more than MAX_OVERPAY below the market value of the input at the
- * CoinGecko price (`fairOutRaw`), so a small route never costs the buyer more than the margin. Each
- * candidate's final size is measured exactly: Slice's instructions around the swap, compiled with
- * Jupiter's lookup tables, and with Slice's own table too when that is smaller. Then, while no
- * affordable candidate is within the target, a smaller swap is requested from the routing that gave
- * the smallest one (stepping maxBytes down); "smallest" asks every routing and keeps stepping down
- * until Jupiter has no smaller route. Jupiter calls are paced (2 seconds apart without an API key),
- * so a payment makes 2 to 3 of them.
- */
-async function swapCandidates(opts: {
-  input: InputToken;
-  start: bigint;
-  /** USDC (raw) the input is worth at the CoinGecko price. */
-  fairOutRaw: bigint;
-  payer: PublicKey;
-  destination: PublicKey;
-  around: (swap: JupiterBuild) => TransactionInstruction[];
-  modes: RoutingMode[];
-  smallest: boolean;
-  sliceAlt: AddressLookupTableAccount | null;
-}): Promise<SwapCandidate[]> {
-  const { input, start, payer, modes, smallest, sliceAlt } = opts;
-  const quote = (mode: RoutingMode, maxBytes: number) =>
-    jupiterQuote(input, payer.toBase58(), opts.destination.toBase58(), mode, maxBytes, start).catch(noRouteToNull);
-  const all: SwapCandidate[] = [];
-  const add = (mode: RoutingMode, maxBytes: number, swap: JupiterBuild | null) => {
-    if (!swap) return false;
-    const instructions = opts.around(swap);
-    const jupiterAlts = lookupTables(swap.addressesByLookupTableAddress);
-    const sized = smallestCompile(payer, instructions, sliceAlt ? [jupiterAlts, [...jupiterAlts, sliceAlt]] : [jupiterAlts]);
-    if (!sized) return false;
-    all.push({ mode, maxBytes, outAmount: BigInt(swap.outAmount), bytes: sized.bytes, swap, instructions, alts: sized.alts });
-    return true;
+  let quotes = 0;
+  const quote = (r: RoutingTier | { venue: string }, amount: bigint) => {
+    quotes++;
+    return jupiterQuote(input, taker, destination, r, maxBytes, amount);
   };
-
-  let level = FIRST_MAX_BYTES;
-  let live: RoutingMode[] = [];
-  for (const mode of modes) if (add(mode, level, await quote(mode, level))) live.push(mode);
-  const bestOut = all.reduce((m, c) => (c.outAmount > m ? c.outAmount : m), 0n);
-  const marginBps = BigInt(Math.round(MAX_OVERPAY * 10_000));
-  if (smallest || bestOut * (10_000n + marginBps) < opts.fairOutRaw * 10_000n) {
-    add("unrestricted", REFERENCE_MAX_BYTES, await quote("unrestricted", REFERENCE_MAX_BYTES));
+  if ("venue" in routing) {
+    const build = await sizeQuote((amount) => quote({ venue: routing.venue }, amount), start, usdcDueRaw);
+    return { build, tier: "venue", steps: [], quotes };
   }
-
-  for (let round = 2; round <= (smallest ? MAX_SIZE_ROUNDS + 2 : MAX_SIZE_ROUNDS) && live.length; round++) {
-    if (!smallest && rankCandidates(all, TARGET_TX_BYTES, MAX_OVERPAY)[0]?.withinTarget) break;
-    const atLevel = all.filter((c) => c.maxBytes === level).map((c) => c.bytes);
-    if (!atLevel.length) break;
-    const least = Math.min(...atLevel);
-    // "smallest" steps down 20 bytes at a time: Jupiter's routes appear and vanish unevenly with size.
-    const next = nextMaxBytes(level, least, smallest ? least - 20 : TARGET_TX_BYTES);
-    if (next == null) break;
-    const leader = all.find((c) => c.maxBytes === level && c.bytes === least)!.mode;
-    const stillLive: RoutingMode[] = [];
-    for (const mode of smallest ? live : [leader]) if (add(mode, next, await quote(mode, next))) stillLive.push(mode);
-    live = stillLive;
-    level = next;
-  }
-  return all;
+  // What `start` is worth at the CoinGecko price: the amount due plus the slippage and sizing margin.
+  const fairOut = (usdcDueRaw * BigInt(Math.round((1 + SLIPPAGE_BPS / 10_000 + SIZING_MARGIN) * 1_000_000))) / 1_000_000n;
+  const routed = await routeByTier((tier) => quote(tier, start).catch(noRouteToNull), fairOut, MAX_OVERPAY);
+  if (!routed) throw new JupiterError("No route for this token", "no_route");
+  const build = await sizeQuote((amount) => quote(routed.tier, amount), start, usdcDueRaw, routed.quote);
+  return { build, tier: routed.tier, steps: routed.steps, quotes };
 }
 
 /**
@@ -278,8 +221,6 @@ export type PaymentBuild = {
   alts: AddressLookupTableAccount[];
   payRaw: bigint;
   route: PrepareResponse["route"];
-  /** Final serialized size against the target, and whether Slice's own lookup table was used. */
-  size: PrepareResponse["size"];
   createsSliceUsdcAccount: boolean;
   input: InputToken;
 };
@@ -289,10 +230,6 @@ export type PaymentBuild = {
  * if missing, a USDC transfer or the Jupiter swap into Slice's USDC account, the memo), its limits
  * and the probe simulation. Shared by /api/pay/prepare and /debug/phantom variant A, so the two can
  * never drift apart. Not final yet: /api/pay/prepare passes it to finalizeTransaction last.
- *
- * A swap payment is the smallest candidate (see swapCandidates) whose cost stays within the
- * overpay margin of the cheapest one; routing mode only breaks ties. When none reaches
- * TARGET_TX_BYTES, the smallest is used and recorded as over target.
  */
 export async function buildPaymentTransaction({
   mint,
@@ -300,32 +237,34 @@ export async function buildPaymentTransaction({
   usdDue,
   usdcDueRaw,
   refId,
-  routing = "auto",
-  size = "target",
+  routing = { tiers: "auto" },
 }: {
   mint: string;
   payer: PublicKey;
   usdDue: number;
   usdcDueRaw: bigint;
   refId: string;
-  /** Production uses "auto" (both routings compete); /debug/phantom variant U passes "unrestricted". */
-  routing?: "auto" | "unrestricted";
-  /** Production stops at the first round that reaches the target; /debug/phantom variant S asks for "smallest". */
-  size?: "target" | "smallest";
+  /** Production uses the tiers; /debug/phantom variant V forces one venue. */
+  routing?: SwapRouting;
 }): Promise<PaymentBuild> {
   const slice = new PublicKey(sliceWalletAddress());
   const usdcMint = new PublicKey(USDC_MINT);
   const sliceUsdc = associatedTokenAddress(slice, usdcMint);
-  const [sliceUsdcExists, sliceAlt, input] = await Promise.all([accountExists(sliceUsdc), sliceLookupTable(), describeInput(mint)]);
-  const createsSliceUsdcAccount = !sliceUsdcExists;
+  const createsSliceUsdcAccount = !(await accountExists(sliceUsdc));
   const createAta: TransactionInstruction[] = createsSliceUsdcAccount
     ? [createAtaIdempotentIx(payer, sliceUsdc, slice, usdcMint)]
     : [];
+
   const memo = memoIx(memoFor(refId));
-  const sizeOf = (bytes: number): PrepareResponse["size"] => ({ bytes, target: TARGET_TX_BYTES, overTarget: bytes > TARGET_TX_BYTES, sliceLookupTable: false });
+  const input = await describeInput(mint);
+
+  let built: BuiltTransaction;
+  let alts: AddressLookupTableAccount[] = [];
+  let payRaw: bigint;
+  let route: PrepareResponse["route"];
 
   if (mint === USDC_MINT) {
-    const payRaw = usdcDueRaw;
+    payRaw = usdcDueRaw;
     await assertTokenBalance(payer, input, payRaw);
     const payerUsdc = associatedTokenAddress(payer, usdcMint);
     const instructions = [
@@ -333,86 +272,74 @@ export async function buildPaymentTransaction({
       transferCheckedIx(payerUsdc, usdcMint, sliceUsdc, payer, usdcDueRaw, USDC_DECIMALS),
       memo,
     ];
-    const alts = smallestCompile(payer, instructions, sliceAlt ? [[], [sliceAlt]] : [[]])?.alts ?? [];
     const rpcFee = await recentPriorityFee(writableAccounts(instructions));
-    const built = await simulateOrExplain(() => buildAndSimulate({ feePayer: payer, instructions, priceSuggestions: [rpcFee], alts }));
-    return { built, alts, payRaw, route: { kind: "transfer" }, size: { ...sizeOf(built.bytes), sliceLookupTable: alts.length > 0 }, createsSliceUsdcAccount, input };
-  }
-
-  const around = (swap: JupiterBuild) => [
-    ...createAta,
-    ...swap.setupInstructions.map(fromJupiter),
-    fromJupiter(swap.swapInstruction),
-    ...(swap.cleanupInstruction ? [fromJupiter(swap.cleanupInstruction)] : []),
-    ...swap.otherInstructions.map(fromJupiter),
-    memo,
-  ];
-  const modes: RoutingMode[] = routing === "unrestricted" ? ["unrestricted"] : ["conservative", "unrestricted"];
-  const start = startAmount(input, usdDue);
-  // What `start` is worth at the CoinGecko price: the amount due plus the slippage and sizing margin.
-  const fairOutRaw = (usdcDueRaw * BigInt(Math.round((1 + SLIPPAGE_BPS / 10_000 + SIZING_MARGIN) * 1_000_000))) / 1_000_000n;
-  // A price move between Jupiter's quote and our simulation fails the swap's slippage check:
-  // gather fresh candidates once before giving up.
-  for (let gather = 1; ; gather++) {
-    const all = await swapCandidates({ input, start, fairOutRaw, payer, destination: sliceUsdc, around, modes, smallest: size === "smallest", sliceAlt });
-    const ranked = rankCandidates(all, TARGET_TX_BYTES, MAX_OVERPAY);
-    if (!ranked.length) throw new JupiterError("No route for this token", "no_route");
-    let lastError: unknown = null;
-    // The preferred candidate; the next ones only if it fails in simulation for another reason
-    // than price or balance (an unusual venue can).
-    for (const c of ranked.slice(0, 3)) {
-      let { swap, instructions, alts, bytes } = c;
-      if (!withinOverpay(BigInt(swap.otherAmountThreshold), usdcDueRaw)) {
-        // The price estimate was off: resize the input under the same routing and size target.
-        const resized = await sizeQuote((amount) => jupiterQuote(input, payer.toBase58(), sliceUsdc.toBase58(), c.mode, c.maxBytes, amount), start, usdcDueRaw, swap).catch(noRouteToNull);
-        if (!resized) continue; // No route at the new amount: the next candidate.
-        swap = resized;
-        instructions = around(swap);
-        const jupiterAlts = lookupTables(swap.addressesByLookupTableAddress);
-        const sized = smallestCompile(payer, instructions, sliceAlt ? [jupiterAlts, [...jupiterAlts, sliceAlt]] : [jupiterAlts]);
-        if (!sized) continue;
-        ({ alts, bytes } = sized);
-      }
+    built = await simulateOrExplain(() =>
+      buildAndSimulate({ feePayer: payer, instructions, priceSuggestions: [rpcFee] }),
+    );
+    route = { kind: "transfer" };
+  } else {
+    let attempt: { built: BuiltTransaction; routed: RoutedSwap; alts: AddressLookupTableAccount[] } | null = null;
+    // A price move between Jupiter's quote and our simulation fails the swap's slippage check:
+    // re-quote once before giving up.
+    let priceRetries = 1;
+    for (let i = 0; i < SWAP_MAX_BYTES.length; ) {
+      const maxBytes = SWAP_MAX_BYTES[i];
+      const routed = await routeSwap(input, usdDue, usdcDueRaw, payer.toBase58(), sliceUsdc.toBase58(), maxBytes, routing);
+      const swap = routed.build;
       await assertTokenBalance(payer, input, BigInt(swap.inAmount));
+      const swapAlts = lookupTables(swap.addressesByLookupTableAddress);
+      const instructions = [
+        ...createAta,
+        ...swap.setupInstructions.map(fromJupiter),
+        fromJupiter(swap.swapInstruction),
+        ...(swap.cleanupInstruction ? [fromJupiter(swap.cleanupInstruction)] : []),
+        ...swap.otherInstructions.map(fromJupiter),
+        memo,
+      ];
       try {
         // Priority fee from current conditions: Jupiter's recommendation and recent RPC fees for
         // the accounts this swap writes to. Jupiter's own compute budget instructions are replaced.
         const rpcFee = await recentPriorityFee(writableAccounts(instructions));
-        const built = await simulateOrExplain(() =>
-          buildAndSimulate({ feePayer: payer, instructions, priceSuggestions: [recommendedComputeUnitPrice(swap), rpcFee], alts }),
+        const b = await simulateOrExplain(() =>
+          buildAndSimulate({ feePayer: payer, instructions, priceSuggestions: [recommendedComputeUnitPrice(swap), rpcFee], alts: swapAlts }),
         );
-        if (built.bytes !== bytes) console.warn(`[pay] size estimate ${bytes} differs from the built ${built.bytes} bytes`);
-        const route: PrepareResponse["route"] = {
-          kind: "jupiter",
-          minUsdcOutRaw: swap.otherAmountThreshold,
-          expectedUsdcOutRaw: swap.outAmount,
-          slippageBps: swap.slippageBps,
-          priceImpactPct: Number(swap.priceImpactPct) * 100,
-          venues: [...new Set(swap.routePlan.map((r) => r.swapInfo.label).filter((l): l is string => !!l))],
-          routing: c.mode,
-          maxBytes: c.maxBytes,
-          extraCostBps: c.extraCostBps,
-          candidates: all.length,
-          hops: routeHops(swap.routePlan),
-        };
-        const usesSliceAlt = !!sliceAlt && alts.includes(sliceAlt);
-        return { built, alts, payRaw: BigInt(swap.inAmount), route, size: { ...sizeOf(built.bytes), sliceLookupTable: usesSliceAlt }, createsSliceUsdcAccount, input };
-      } catch (e) {
-        if (e instanceof PaymentError && e.code === "simulation_failed") {
-          lastError = e;
-          continue;
-        }
-        if (e instanceof PaymentError && e.code === "price_moved" && gather === 1) {
-          lastError = e;
+        // Clear headroom under the 1232-byte limit (room for wallet-added instructions); a route
+        // that comes close is replaced by a smaller one instead.
+        if (withinSafeSize(b.bytes)) {
+          attempt = { built: b, routed, alts: swapAlts };
           break;
         }
-        throw e;
+        i++; // Too large: try a smaller route.
+      } catch (e) {
+        if (e instanceof PaymentError && e.code === "price_moved" && priceRetries-- > 0) continue;
+        // web3.js throws when the compiled transaction is over the size limit: try a smaller route.
+        if (!(e instanceof RangeError) && !/too large|overrun|encoding/i.test(String(e))) throw e;
+        i++;
       }
     }
-    if (!(lastError instanceof PaymentError && lastError.code === "price_moved" && gather === 1)) {
-      throw lastError ?? new PaymentError("transaction_too_large", "This token's route is too large for one transaction.");
-    }
+    if (!attempt) throw new PaymentError("transaction_too_large", "This token's route is too large for one transaction.");
+    built = attempt.built;
+    alts = attempt.alts;
+    const swap = attempt.routed.build;
+    payRaw = BigInt(swap.inAmount);
+    const hops = routeHops(swap.routePlan);
+    const tier = attempt.routed.tier;
+    route = {
+      kind: "jupiter",
+      minUsdcOutRaw: swap.otherAmountThreshold,
+      expectedUsdcOutRaw: swap.outAmount,
+      slippageBps: swap.slippageBps,
+      priceImpactPct: Number(swap.priceImpactPct) * 100,
+      venues: [...new Set(hops.map((h) => h.label))],
+      tier,
+      tierLabel: tier === "venue" ? `forced venue ${"venue" in routing ? routing.venue : ""}` : TIER_LABELS[tier],
+      mayWarnInPhantom: tier === 3 || hops.some((h) => isBlockedVenue(h.label)),
+      jupiterQuotes: attempt.routed.quotes,
+      hops,
+    };
   }
+
+  return { built, alts, payRaw, route, createsSliceUsdcAccount, input };
 }
 
 export type PrepareInput = { item: CatalogueItem; packageValue: number; mint: string; payer: PublicKey };
@@ -425,7 +352,7 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
   const usdcDueRaw = usdToUsdcRaw(usdDue);
 
   const refId = newReferenceId();
-  const { built, alts, payRaw, route, size, createsSliceUsdcAccount, input } = await buildPaymentTransaction({ mint, payer, usdDue, usdcDueRaw, refId });
+  const { built, alts, payRaw, route, createsSliceUsdcAccount, input } = await buildPaymentTransaction({ mint, payer, usdDue, usdcDueRaw, refId });
 
   // SOL needed besides the amount paid, computed from this exact transaction. The simulation
   // above already passed; this adds the payer's rent-exempt minimum and the safety margin.
@@ -446,7 +373,7 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
 
   console.log(
     `[pay/prepare] ref=${refId} payer=${shortenAddress(payer.toBase58())} pay=${payRaw} raw ${input.symbol} usdcDue=${usdcDueRaw} ` +
-      `route=${route.kind}${route.kind === "jupiter" ? ` routing=${route.routing} maxBytes=${route.maxBytes} venues=${route.venues.join("+")}` : ""} bytes=${final.bytes}${final.bytes > size.target ? " (over target)" : ""}${size.sliceLookupTable ? " sliceAlt" : ""} blockhash=${final.blockhash.slice(0, 8)}… lastValidBlockHeight=${final.lastValidBlockHeight} ` +
+      `route=${route.kind}${route.kind === "jupiter" ? ` tier=${route.tier} (${route.tierLabel}) venues=${route.venues.join("+")} jupiterQuotes=${route.jupiterQuotes}${route.mayWarnInPhantom ? " MAY WARN IN PHANTOM" : ""}` : ""} bytes=${final.bytes} blockhash=${final.blockhash.slice(0, 8)}… lastValidBlockHeight=${final.lastValidBlockHeight} ` +
       `cu=${final.computeUnitLimit}@${final.computeUnitPrice}µL (used ${final.finalUnitsConsumed}) loadedData<=${final.loadedAccountsDataLimit} ` +
       `priorityFee=${final.priorityFeeLamports} lamports solRequirement=${solRequirement.total} lamports`,
   );
@@ -487,7 +414,6 @@ export async function preparePayment({ item, packageValue, mint, payer }: Prepar
     cashback: { base: cb.base, boost: cb.boost, total: Math.round((cb.base + cb.boost) * 10000) / 10000, ...(cb.noBoost ? { noBoost: cb.noBoost } : {}) },
     testMode,
     route,
-    size: { ...size, bytes: final.bytes, overTarget: final.bytes > size.target },
     createsSliceUsdcAccount,
     solRequirement,
     priorityFee: {

@@ -197,29 +197,6 @@ export function budgetInstructions(computeUnitLimit: number, computeUnitPrice: n
   ];
 }
 
-/**
- * The exact serialized size the payment transaction will have, before it is simulated: the
- * instructions after the compute budget instructions (whose sizes do not depend on their values),
- * compiled with each candidate set of lookup tables. Returns the smallest, or null when none fits
- * in a transaction at all.
- */
-export function smallestCompile(
-  feePayer: PublicKey,
-  instructions: TransactionInstruction[],
-  altSets: AddressLookupTableAccount[][],
-): { alts: AddressLookupTableAccount[]; bytes: number } | null {
-  let best: { alts: AddressLookupTableAccount[]; bytes: number } | null = null;
-  for (const alts of altSets) {
-    try {
-      const bytes = compile(feePayer, PROBE_BLOCKHASH, [...budgetInstructions(CU_LIMIT_MAX, 1, 1), ...instructions], alts).serialize().length;
-      if (!best || bytes < best.bytes) best = { alts, bytes };
-    } catch {
-      // web3.js throws when the compiled transaction is over the size limit.
-    }
-  }
-  return best;
-}
-
 /** Turns a failed simulation into a SimulationError with a plain message. */
 function simulationError(err: unknown, logs: string[]): SimulationError {
   const text = `${JSON.stringify(err)} ${logs.join(" ")}`;

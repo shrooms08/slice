@@ -1,43 +1,241 @@
-// Which Jupiter routes payment swaps may use. Portable (no imports): shared by the server builder,
-// the debug page and the tests.
+// Which Jupiter venues payment swaps go through. Portable (no imports): shared by the server
+// builder, the debug page and the tests.
 //
-// Jupiter Swap API V2 /build offers these route controls (developers.jup.ag/docs/api-reference/swap/build):
-//   dexes         comma-separated DEX labels to restrict routing to (case sensitive; an unknown label
-//                 gives "No routes found"); mutually exclusive with excludeDexes
-//   excludeDexes  comma-separated DEX labels to exclude
-//   maxAccounts   maximum number of accounts for the swap route, 1 to 64 (default 64)
-// It has no onlyDirectRoutes (that was Metis /quote). A low maxAccounts is what keeps routes to a
-// single pool: at Slice's amounts it gives one hop on every token measured.
-//   maxBytes      target size of the bare swap transaction (1 to 1232); used to ask for small swaps
+// Jupiter Swap API V2 /build route controls (developers.jup.ag/docs/api-reference/swap/build):
+//   dexes         comma-separated venue labels to restrict routing to (case sensitive; an unknown
+//                 label gives "No routes found"); mutually exclusive with excludeDexes
+//   excludeDexes  comma-separated venue labels to exclude
+//   maxBytes      target size of the bare swap (1 to 1232)
+// Labels: /swap/v1/program-id-to-label.
 //
-// Size decides, routing breaks ties: Phantom's verdict tracked serialized size (clean up to 671
-// bytes, blocked from 686), not the venue. Payments are built as the smallest candidate whose cost
-// stays within the overpay margin of the cheapest one.
+// Why venues: across 28 labelled Phantom attempts the verdict followed the swap venue without
+// exception. Concentrated-liquidity venues (Meteora DLMM, Raydium CLMM, Whirlpool) and Perps were
+// blocked every time, at any size (a 635-byte DLMM route too); Raydium's classic AMM, Meteora DAMM
+// v2, 1DEX, BisonFi and JupLend AMM were clean every time, also padded to 700 and 740 bytes.
+
+/** How a venue prices a swap. */
+export type VenueKind =
+  | "constant-product"
+  | "stable"
+  | "prop-amm"
+  | "lending-amm"
+  | "clmm"
+  | "bin"
+  | "orderbook"
+  | "perps"
+  | "bonding-curve"
+  | "lst"
+  | "vault"
+  | "rfq"
+  | "other";
 
 /**
- * Long-established public AMMs, by their Jupiter labels (/swap/v1/program-id-to-label): Orca
- * Whirlpool, Raydium CLMM, CPMM ("Raydium CP") and AMM v4 ("Raydium"), Meteora DLMM, DAMM v2 and
- * dynamic pools ("Meteora"). Everything else is left out, including Jupiter Perps, lending wrappers
- * (JupLend AMM, Jupiter Lend) and proprietary market-maker pools (HumidiFi, SolFi, Tessera, ...).
+ * Kinds Slice never routes through when any alternative exists: concentrated liquidity (ticks),
+ * bins, order books (price ticks) and perpetuals. Phantom blocked every such route tested.
  */
-export const CONSERVATIVE_DEXES = [
-  "Whirlpool",
-  "Raydium CLMM",
-  "Raydium CP",
-  "Raydium",
-  "Meteora DLMM",
-  "Meteora DAMM v2",
-  "Meteora",
-] as const;
+export const BLOCKED_KINDS: readonly VenueKind[] = ["clmm", "bin", "orderbook", "perps"];
 
-/** Account cap for conservative routes. The lowest that still routes SOL, JupUSD and USDG. */
-export const CONSERVATIVE_MAX_ACCOUNTS = 24;
+/**
+ * Every venue label Jupiter lists (15 December 2026), by kind, from each venue's documentation,
+ * DefiLlama and, where those were thin, the deployed program's code. A label Jupiter adds later is
+ * not here: it is neither preferred nor blocked until classified.
+ */
+export const VENUE_KINDS: Readonly<Record<string, VenueKind>> = {
+  // Concentrated liquidity (tick ranges)
+  Whirlpool: "clmm",
+  "Raydium CLMM": "clmm",
+  Invariant: "clmm",
+  PancakeSwap: "clmm",
+  Byreal: "clmm",
+  // Bins (DLMM style)
+  "Meteora DLMM": "bin",
+  "Meteora DLMM Pro": "bin",
+  "Saros DLMM": "bin",
+  // Order books
+  "OpenBook V2": "orderbook",
+  Manifest: "orderbook",
+  Deriverse: "orderbook",
+  Archer: "orderbook",
+  // Perpetuals
+  Perps: "perps",
+  // Constant product and weighted pools
+  Raydium: "constant-product",
+  "Raydium CP": "constant-product",
+  Meteora: "constant-product",
+  "Meteora DAMM v2": "constant-product",
+  "Orca V1": "constant-product",
+  "Orca V2": "constant-product",
+  "Pump.fun Amm": "constant-product",
+  "Token Swap": "constant-product",
+  Aldrin: "constant-product",
+  Bonkswap: "constant-product",
+  Guacswap: "constant-product",
+  FluxBeam: "constant-product",
+  Saros: "constant-product",
+  StepN: "constant-product",
+  Penguin: "constant-product",
+  DexLab: "constant-product",
+  MetaDAO: "constant-product",
+  Omnipair: "constant-product",
+  Heaven: "constant-product",
+  "send.fun AMM": "constant-product",
+  "Stabble Weighted Swap": "constant-product",
+  "1DEX": "constant-product", // weighted pools (its Solana program; unrelated to the EOS 1DEX)
+  Gavel: "constant-product",
+  "Scale Amm": "constant-product",
+  // Stable curves
+  Saber: "stable",
+  "Saber (Decimals)": "stable",
+  Mercurial: "stable",
+  Stableswap: "stable",
+  "Stabble Stable Swap": "stable",
+  Perena: "stable",
+  // Proprietary / oracle-priced market makers
+  BisonFi: "prop-amm",
+  HumidiFi: "prop-amm",
+  "SolFi V2": "prop-amm",
+  TesseraV: "prop-amm",
+  ZeroFi: "prop-amm",
+  "GoonFi V2": "prop-amm",
+  Obsidian: "prop-amm",
+  AlphaQ: "prop-amm",
+  Aquifer: "prop-amm",
+  Quantum: "prop-amm",
+  WhaleStreet: "prop-amm",
+  Kipseli: "prop-amm",
+  Hadron: "prop-amm",
+  Denali: "prop-amm",
+  Riptide: "prop-amm",
+  Quay: "prop-amm",
+  BinaryFi: "prop-amm",
+  Flux: "prop-amm",
+  Flint: "prop-amm",
+  Scorch: "prop-amm",
+  TaurusFi: "prop-amm",
+  // Lending-backed
+  "JupLend AMM": "lending-amm",
+  "Jupiter Lend Earn": "vault",
+  "Jupiter Lend Referral": "vault",
+  // Launchpads (bonding curves)
+  "Pump.fun": "bonding-curve",
+  "Dynamic Bonding Curve": "bonding-curve",
+  "Raydium Launchlab": "bonding-curve",
+  "Boop.fun": "bonding-curve",
+  Moonit: "bonding-curve",
+  MemeFun: "bonding-curve",
+  Virtuals: "bonding-curve",
+  "send.fun Launchpad": "bonding-curve",
+  Trends: "bonding-curve",
+  Trench: "bonding-curve",
+  "Scale Vmm": "bonding-curve",
+  Rise: "bonding-curve",
+  // Liquid staking
+  Sanctum: "lst",
+  "Sanctum Infinity": "lst",
+  "Sanctum Prop S": "lst",
+  "Sanctum Reserve V2": "lst",
+  "Sanctum SOLS": "lst",
+  VaultLiquidUnstake: "lst",
+  Solayer: "lst",
+  // Vaults, wrappers and protocol mints
+  Carrot: "vault",
+  Huma: "vault",
+  Voltr: "vault",
+  "Hylo Exchange": "other", // mint and redeem at oracle prices
+  "Perena Star V2": "vault",
+  "M Swap": "other", // 1:1 wrapper swap between M extensions
+  "BisonFi Predict": "other", // prediction market
+  "Helium Network": "other",
+  XOrca: "vault",
+  "The Fantastical Finance Factory": "other",
+  "The Fantastical Finance Factory Vault": "vault",
+  // Request for quote
+  JupiterRfqV2: "rfq",
+};
 
-export type RoutingMode = "conservative" | "unrestricted";
+/** Venues Phantom simulated cleanly every time they were tested. Tier 1 uses only these. */
+export const PREFERRED_VENUES = ["Raydium", "Meteora DAMM v2", "1DEX", "BisonFi", "JupLend AMM"] as const;
 
-/** The /build query parameters for a routing mode (none for unrestricted). */
-export function routeControls(mode: RoutingMode): { dexes?: string; maxAccounts?: number } {
-  return mode === "conservative" ? { dexes: CONSERVATIVE_DEXES.join(","), maxAccounts: CONSERVATIVE_MAX_ACCOUNTS } : {};
+/** Every classified venue of a blocked kind, by label. Tier 2 excludes these. */
+export const BLOCKED_VENUES: readonly string[] = Object.entries(VENUE_KINDS)
+  .filter(([, kind]) => BLOCKED_KINDS.includes(kind))
+  .map(([label]) => label);
+
+export function venueKind(label: string): VenueKind | null {
+  return VENUE_KINDS[label] ?? null;
+}
+
+export function isBlockedVenue(label: string): boolean {
+  const kind = venueKind(label);
+  return kind != null && BLOCKED_KINDS.includes(kind);
+}
+
+/**
+ * Routing tiers, tried in order:
+ *   1  preferred venues only
+ *   2  any venue except the blocked kinds
+ *   3  unrestricted: may warn in Phantom (recorded on the quote)
+ */
+export type RoutingTier = 1 | 2 | 3;
+
+export const TIER_LABELS: Readonly<Record<RoutingTier, string>> = {
+  1: "preferred venues",
+  2: "no blocked venues",
+  3: "unrestricted, may warn in Phantom",
+};
+
+/** The /build query parameters for a tier, or for one forced venue (the /debug/phantom venue picker). */
+export function tierControls(tier: RoutingTier | { venue: string }): { dexes?: string; excludeDexes?: string } {
+  if (typeof tier === "object") return { dexes: tier.venue };
+  if (tier === 1) return { dexes: PREFERRED_VENUES.join(",") };
+  if (tier === 2) return { excludeDexes: BLOCKED_VENUES.join(",") };
+  return {};
+}
+
+/**
+ * True when a quote's output is within `maxOverpay` (a fraction) of `fairOut`, the USDC the input is
+ * worth at the market price: the buyer pays at most the margin more than the market rate.
+ */
+export function withinMargin(out: bigint, fairOut: bigint, maxOverpay: number): boolean {
+  const marginBps = BigInt(Math.round(maxOverpay * 10_000));
+  return out * (10_000n + marginBps) >= fairOut * 10_000n;
+}
+
+export type TierStep = { tier: RoutingTier; result: "used" | "no_route" | "costs_more" };
+
+/**
+ * Quotes the tiers in order (`quote` returns null when a tier has no route) and returns the first
+ * whose output is within the overpay margin of the market value `fairOut`. A normal payment makes
+ * one quote; two when tier 1 has nothing.
+ *
+ * When no tier is within the margin of `fairOut` (the market price itself may be off), the lowest
+ * tier within the margin of the best quote found is used instead. Null when no tier has a route.
+ */
+export async function routeByTier<Q extends { outAmount: string }>(
+  quote: (tier: RoutingTier) => Promise<Q | null>,
+  fairOut: bigint,
+  maxOverpay: number,
+): Promise<{ quote: Q; tier: RoutingTier; steps: TierStep[] } | null> {
+  const found: { tier: RoutingTier; quote: Q }[] = [];
+  const steps: TierStep[] = [];
+  for (const tier of [1, 2, 3] as const) {
+    const q = await quote(tier);
+    if (!q) {
+      steps.push({ tier, result: "no_route" });
+      continue;
+    }
+    if (withinMargin(BigInt(q.outAmount), fairOut, maxOverpay)) {
+      steps.push({ tier, result: "used" });
+      return { quote: q, tier, steps };
+    }
+    steps.push({ tier, result: "costs_more" });
+    found.push({ tier, quote: q });
+  }
+  if (!found.length) return null;
+  const best = found.reduce((m, f) => (BigInt(f.quote.outAmount) > m ? BigInt(f.quote.outAmount) : m), 0n);
+  const pick = found.find((f) => withinMargin(BigInt(f.quote.outAmount), best, maxOverpay))!;
+  steps[steps.findIndex((s) => s.tier === pick.tier)] = { tier: pick.tier, result: "used" };
+  return { quote: pick.quote, tier: pick.tier, steps };
 }
 
 /**
@@ -48,66 +246,6 @@ export function extraCostBps(out: bigint, bestOut: bigint): number {
   if (out <= 0n) return Number.POSITIVE_INFINITY;
   return Number(((bestOut - out) * 1_000_000n) / out) / 100;
 }
-
-// ---------- size: Phantom flags payment transactions above roughly 675 bytes ----------
-
-/** Final serialized size Slice aims for, with room under the roughly 675 bytes Phantom accepts. */
-export const TARGET_TX_BYTES = 650;
-/** Jupiter maxBytes of the first round of small candidates. */
-export const FIRST_MAX_BYTES = 600;
-/** maxBytes of the reference quote: the cheapest route, and the fallback when no small route exists. */
-export const REFERENCE_MAX_BYTES = 900;
-/** Lowest maxBytes asked for; below this Jupiter has no routes. */
-export const MIN_MAX_BYTES = 400;
-/** Rounds of small candidates (FIRST_MAX_BYTES, then stepping down). */
-export const MAX_SIZE_ROUNDS = 3;
-
-/** One payment transaction Slice could build: its routing, Jupiter's size target, output and final size. */
-export type Candidate = { mode: RoutingMode; maxBytes: number; outAmount: bigint; bytes: number };
-export type RankedCandidate<C extends Candidate> = C & { extraCostBps: number; withinTarget: boolean };
-
-/**
- * Candidates in order of preference. All are quoted for the same input amount, so output compares
- * cost. Those costing the buyer more than `maxOverpay` (a fraction) over the cheapest candidate are
- * dropped. Then: within the size target first, smallest first; routing mode breaks a tie
- * (conservative first), then the larger output. When none is within the target, the smallest comes
- * first anyway (and is recorded as over target).
- */
-export function rankCandidates<C extends Candidate>(candidates: C[], target: number, maxOverpay: number): RankedCandidate<C>[] {
-  if (!candidates.length) return [];
-  const best = candidates.reduce((m, c) => (c.outAmount > m ? c.outAmount : m), 0n);
-  const marginBps = BigInt(Math.round(maxOverpay * 10_000));
-  return candidates
-    .filter((c) => c.outAmount > 0n && best * 10_000n <= c.outAmount * (10_000n + marginBps))
-    .map((c) => ({ ...c, extraCostBps: extraCostBps(c.outAmount, best), withinTarget: c.bytes <= target }))
-    .sort(
-      (a, b) =>
-        Number(b.withinTarget) - Number(a.withinTarget) ||
-        a.bytes - b.bytes ||
-        Number(b.mode === "conservative") - Number(a.mode === "conservative") ||
-        (b.outAmount > a.outAmount ? 1 : b.outAmount < a.outAmount ? -1 : 0),
-    );
-}
-
-/**
- * Jupiter maxBytes for the next round: down by at least the bytes the smallest candidate is over
- * the target (and by at least 10), in steps of 10. Null below MIN_MAX_BYTES.
- */
-export function nextMaxBytes(current: number, smallestBytes: number, target: number): number | null {
-  const next = Math.floor(Math.min(current - 10, current - (smallestBytes - target)) / 10) * 10;
-  return next >= MIN_MAX_BYTES ? next : null;
-}
-
-/** How the swap of a payment was chosen, recorded on the quote. */
-export type SwapChoice = {
-  mode: RoutingMode;
-  /** Jupiter maxBytes this swap was built under. */
-  maxBytes: number;
-  /** Extra input over the cheapest candidate, in basis points. */
-  extraCostBps: number;
-  /** Number of candidates compared. */
-  candidates: number;
-};
 
 /** One hop of a Jupiter route, as the debug page and the quote show it. */
 export type RouteHop = { label: string; pool: string; inputMint: string; outputMint: string; percent: number };
@@ -123,9 +261,4 @@ export function routeHops(plan: PlanStep[]): RouteHop[] {
     outputMint: s.swapInfo.outputMint ?? "",
     percent: s.percent ?? (s.bps != null ? s.bps / 100 : 100),
   }));
-}
-
-/** True when every hop is on the conservative allow-list. */
-export function allHopsAllowed(hops: RouteHop[]): boolean {
-  return hops.length > 0 && hops.every((h) => (CONSERVATIVE_DEXES as readonly string[]).includes(h.label));
 }

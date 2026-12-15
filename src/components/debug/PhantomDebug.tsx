@@ -15,6 +15,7 @@ import {
   diffInstructions,
   formatLog,
   logEntryFrom,
+  pickerVenues,
   type DebugVariantId,
   type DebugVariantResult,
   type IxFingerprint,
@@ -25,6 +26,9 @@ import {
   type WalletDiff,
 } from "@/lib/debug-phantom";
 import { ConnectWalletButton } from "@/components/wallet/ConnectWalletButton";
+import { BLOCKED_KINDS, PREFERRED_VENUES, type VenueKind } from "@/lib/swap-routing";
+
+const isBlockedKind = (kind: VenueKind | null) => kind != null && BLOCKED_KINDS.includes(kind);
 
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const LOG_KEY = "slice:debug-phantom:log";
@@ -67,6 +71,8 @@ export function PhantomDebug() {
   /** "Build 5 in a row": which variant, and which build of the five is current (1-based). */
   const [queue, setQueue] = useState<{ variant: DebugVariantId; at: number } | null>(null);
   const [copied, setCopied] = useState(false);
+  /** Variant V's venue. */
+  const [venue, setVenue] = useState<string>(PREFERRED_VENUES[0]);
   const address = publicKey?.toBase58() ?? null;
   const versions = wallet?.adapter.supportedTransactionVersions ? [...wallet.adapter.supportedTransactionVersions].join(", ") : "unknown";
 
@@ -100,7 +106,11 @@ export function PhantomDebug() {
     setOutcomes((o) => ({ ...o, [variant]: undefined }));
     setVerdicts((v) => ({ ...v, [variant]: undefined }));
     try {
-      const r = await fetch("/api/debug/phantom", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ variant, mint, payer: address }) });
+      const r = await fetch("/api/debug/phantom", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ variant, mint, payer: address, ...(variant === "V" ? { venue } : {}) }),
+      });
       const body = await r.json();
       setResults((s) => ({ ...s, [variant]: r.ok ? (body as DebugVariantResult) : { error: body?.error?.message ?? `HTTP ${r.status}` } }));
     } catch (e) {
@@ -207,6 +217,28 @@ export function PhantomDebug() {
                 <div className="min-w-0">
                   <p className="text-[16px] font-semibold text-[var(--off-white)]">{v.label}</p>
                   <p className="body-dark">{v.description}</p>
+                  {v.id === "V" && (
+                    <label className="mt-2 flex flex-wrap items-center gap-2">
+                      <span className="label-dark">Venue</span>
+                      <select
+                        value={venue}
+                        onChange={(e) => setVenue(e.target.value)}
+                        disabled={queue !== null || busy !== null}
+                        className="rounded-full border border-white/20 bg-transparent px-3 py-2 text-[var(--off-white)]"
+                      >
+                        {pickerVenues().map((g) => (
+                          <optgroup key={g.group} label={g.group} className="text-black">
+                            {g.venues.map((x) => (
+                              <option key={x.label} value={x.label} className="text-black">
+                                {x.label} ({x.kind ?? "unclassified"}
+                                {x.preferred ? ", preferred" : isBlockedKind(x.kind) ? ", blocked kind" : ""})
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {queue?.variant === v.id && (
@@ -303,10 +335,15 @@ function RouteDetails({ route: d }: { route: RouteDiagnostics }) {
   return (
     <div className="flex flex-col gap-1 rounded-2xl border border-white/10 p-3 text-[13px]">
       <p className="font-semibold text-[var(--off-white)]">
-        Route: {d.kind === "transfer" ? "direct USDC transfer, no swap" : `${d.routing} routing, Jupiter maxBytes ${d.maxBytes}`}
-        {d.candidates != null && <span className="body-dark tnum font-normal"> · chosen from {d.candidates} candidates</span>}
-        {d.extraCostBps != null && <span className="body-dark tnum font-normal"> · {(d.extraCostBps / 100).toFixed(3)}% extra input over the cheapest</span>}
+        Route: {d.kind === "transfer" ? "direct USDC transfer, no swap" : d.tier === "venue" ? "one forced venue" : `tier ${d.tier}, ${d.tierLabel}`}
+        {d.jupiterQuotes != null && (
+          <span className="body-dark tnum font-normal">
+            {" "}
+            · {d.jupiterQuotes} Jupiter quote{d.jupiterQuotes === 1 ? "" : "s"}
+          </span>
+        )}
       </p>
+      {d.mayWarnInPhantom && <p className="text-[var(--off-white)]">May warn in Phantom: {d.tier === 3 ? "unrestricted routing" : "a hop is on a venue of a blocked kind"}.</p>}
       {d.hops.length > 0 && (
         <ol className="body-dark list-decimal pl-5 font-mono text-[12.5px]">
           {d.hops.map((h, i) => (
@@ -328,16 +365,12 @@ function RouteDetails({ route: d }: { route: RouteDiagnostics }) {
 
 /** Where the transaction's bytes go. */
 function SizeDetails({ size: z }: { size: SizeDiagnostics }) {
-  const over = z.bytes > z.target;
   return (
     <div className="flex flex-col gap-1 rounded-2xl border border-white/10 p-3 text-[13px]">
-      <p className="font-semibold text-[var(--off-white)] tnum">
-        Size: {z.bytes} bytes {over ? `(${z.bytes - z.target} over` : `(${z.target - z.bytes} under`} the {z.target}-byte target)
-        {z.memoPadding > 0 && <span className="body-dark font-normal"> · memo padded by {z.memoPadding} bytes</span>}
-      </p>
+      <p className="font-semibold text-[var(--off-white)] tnum">Size: {z.bytes} bytes</p>
       <p className="body-dark tnum">
-        Static keys: {z.staticKeys} ({z.staticKeys * 32} bytes) · keys from lookup tables: {z.lookupKeys} in {z.lookupTables} table{z.lookupTables === 1 ? "" : "s"}
-        {z.sliceLookupTable ? " (one is Slice's)" : ""} · instructions: {z.instructionBytes.reduce((a, b) => a + b, 0)} bytes
+        Static keys: {z.staticKeys} ({z.staticKeys * 32} bytes) · keys from lookup tables: {z.lookupKeys} in {z.lookupTables} table{z.lookupTables === 1 ? "" : "s"} ·
+        instructions: {z.instructionBytes.reduce((a, b) => a + b, 0)} bytes
       </p>
     </div>
   );

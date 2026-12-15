@@ -23,15 +23,12 @@ const REQUIRED = [
 // and scripts fall back to NEXT_PUBLIC_SOLANA_RPC_URL (the browser's domain-restricted key).
 // LAUNCH_POOL_USD (default 0.25) and BOOST_CAP_USD_PER_WALLET (default 5): the launch boost budget
 // and the per-wallet monthly boost cap, in US dollars. Unset means the default.
-// SLICE_LOOKUP_TABLE_ADDRESS: Slice's own address lookup table (npm run alt:create), which makes
-// payment transactions smaller. Unset: payments are built without it.
 const OPTIONAL = [
   "SOLANA_RPC_URL",
   "LAUNCH_POOL_USD",
   "BOOST_CAP_USD_PER_WALLET",
   "JUPITER_API_KEY",
   "ALLOW_REAL_PURCHASES",
-  "SLICE_LOOKUP_TABLE_ADDRESS",
   "KV_REST_API_READ_ONLY_TOKEN",
   "KV_URL",
   "REDIS_URL",

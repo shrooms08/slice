@@ -1,33 +1,19 @@
 // /debug/phantom: transaction variants for checking what Phantom's approval screen shows. Portable
 // (shared by the API route, the page and the tests). The page only ever asks the wallet to SIGN;
 // it never sends or broadcasts anything, and the debug route creates no quote, hold or order.
-import type { RouteHop, RoutingMode } from "@/lib/swap-routing";
+import { PREFERRED_VENUES, VENUE_KINDS, type RouteHop, type RoutingTier, type VenueKind } from "./swap-routing.ts";
 
 export const DEBUG_VARIANTS = [
   {
     id: "A",
     label: "A. Production",
-    description: "Built by the production builder itself (buildPaymentTransaction): the smallest candidate within the cost margin, aiming at 650 bytes. Always what checkout sends.",
+    description:
+      "Built by the production builder itself (buildPaymentTransaction): preferred venues first, then any venue except the blocked kinds, then unrestricted. Always what checkout sends.",
   },
   {
-    id: "U",
-    label: "U. Unrestricted routing only",
-    description: "Same payment and builder as A, but every candidate uses unrestricted Jupiter routing (no allow-list).",
-  },
-  {
-    id: "S",
-    label: "S. Smallest possible",
-    description: "The production builder asked for the smallest transaction it can make: keeps requesting smaller Jupiter swaps until none is left.",
-  },
-  {
-    id: "P1",
-    label: "P1. Smallest, padded to about 700 bytes",
-    description: "Variant S with the memo padded so the whole transaction is about 700 bytes. Nothing else changes: the size test.",
-  },
-  {
-    id: "P2",
-    label: "P2. Smallest, padded to about 740 bytes",
-    description: "Variant S with the memo padded so the whole transaction is about 740 bytes. Nothing else changes: the size test.",
+    id: "V",
+    label: "V. One venue",
+    description: "The same payment through the same builder, forced through the one venue picked below. A venue with no route for this token says so.",
   },
   {
     id: "B",
@@ -55,6 +41,48 @@ export function isDebugVariant(v: unknown): v is DebugVariantId {
   return typeof v === "string" && DEBUG_VARIANTS.some((d) => d.id === v);
 }
 
+/**
+ * Venues for variant V's picker: those measured routing SOL, JupUSD, USDG, JUP, BONK or WIF to USDC
+ * (15 December 2026) first, then every other venue Jupiter lists, by kind.
+ */
+export const MEASURED_VENUES = [
+  "Raydium",
+  "Meteora DAMM v2",
+  "Meteora",
+  "1DEX",
+  "BisonFi",
+  "JupLend AMM",
+  "GoonFi V2",
+  "Scorch",
+  "Perena",
+  "Pump.fun Amm",
+  "Bonkswap",
+  "Whirlpool",
+  "Raydium CLMM",
+  "Meteora DLMM",
+  "Meteora DLMM Pro",
+  "PancakeSwap",
+  "Byreal",
+  "Deriverse",
+  "Perps",
+] as const;
+
+export function pickerVenues(): { group: string; venues: { label: string; kind: VenueKind | null; preferred: boolean }[] }[] {
+  const entry = (label: string) => ({ label, kind: VENUE_KINDS[label] ?? null, preferred: (PREFERRED_VENUES as readonly string[]).includes(label) });
+  const rest = Object.keys(VENUE_KINDS)
+    .filter((l) => !(MEASURED_VENUES as readonly string[]).includes(l))
+    .sort((a, b) => a.localeCompare(b));
+  return [
+    { group: "Routes your tokens", venues: MEASURED_VENUES.map(entry) },
+    { group: "Every other Jupiter venue", venues: rest.map(entry) },
+  ];
+}
+
+/** A venue label variant V may force: one Jupiter lists. */
+export function isPickableVenue(v: unknown): v is string {
+  return typeof v === "string" && Object.prototype.hasOwnProperty.call(VENUE_KINDS, v);
+}
+
 /** The debug route and page run only in TEST_MODE. */
 export function debugAllowed(testMode: boolean): boolean {
   return testMode === true;
@@ -63,6 +91,8 @@ export function debugAllowed(testMode: boolean): boolean {
 /** What the debug route returns for one variant. */
 export type DebugVariantResult = {
   variant: DebugVariantId;
+  /** The venue variant V was forced through. */
+  venue?: string;
   label: string;
   description: string;
   buildable: boolean;
@@ -84,14 +114,13 @@ export type DebugVariantResult = {
 /** The route a build took and what its transaction does to token accounts (instruction level). */
 export type RouteDiagnostics = {
   kind: "swap" | "transfer";
-  /** Conservative allow-list or unrestricted (null for a plain transfer). */
-  routing: RoutingMode | null;
-  /** Jupiter maxBytes the swap was built under. */
-  maxBytes: number | null;
-  /** Extra input over the cheapest candidate, in basis points (production builds). */
-  extraCostBps: number | null;
-  /** Candidates the production builder compared. */
-  candidates: number | null;
+  /** Routing tier (1, 2, 3), "venue" when forced, null for a plain transfer. */
+  tier: RoutingTier | "venue" | null;
+  tierLabel: string | null;
+  /** Tier 3, or a hop on a venue of a blocked kind. */
+  mayWarnInPhantom: boolean;
+  /** Jupiter quotes the swap took. */
+  jupiterQuotes: number | null;
   /** Raw input paid and USDC expected out, for comparing against other routes. */
   amounts: { in: string; out: string } | null;
   hops: RouteHop[];
@@ -107,18 +136,13 @@ export type RouteDiagnostics = {
 export type SizeDiagnostics = {
   /** Serialized size, as the wallet receives it. */
   bytes: number;
-  target: number;
   /** 32 bytes each. */
   staticKeys: number;
   /** 1 byte each, plus 34 bytes per lookup table. */
   lookupKeys: number;
   lookupTables: number;
-  /** Whether Slice's own lookup table is one of them. */
-  sliceLookupTable: boolean;
   /** Bytes of each instruction in the message, in order (program index, accounts, data). */
   instructionBytes: number[];
-  /** Bytes the memo was padded by (variants P1 and P2). */
-  memoPadding: number;
 };
 
 /** Bytes one compiled instruction takes in a message: program index, account indexes, data. */
@@ -156,7 +180,7 @@ export function logEntryFrom(r: DebugVariantResult, token: string, signed: LogEn
     at: at.toISOString().slice(11, 19),
     variant: r.variant,
     token,
-    routing: route?.routing ? `${route.routing}${route.maxBytes ? ` @${route.maxBytes}` : ""}` : route?.kind === "transfer" ? "transfer" : "-",
+    routing: route?.tier === "venue" ? `venue ${r.venue ?? ""}` : route?.tier ? `tier ${route.tier}${route.mayWarnInPhantom ? " (may warn)" : ""}` : route?.kind === "transfer" ? "transfer" : "-",
     route: route ? (route.hops.length ? route.hops.map((h) => `${h.label}${h.percent !== 100 ? ` ${h.percent}%` : ""}`).join(" > ") : "USDC transfer") : "-",
     accounts: route?.accounts.total ?? null,
     staticKeys: r.size?.staticKeys ?? null,

@@ -79,10 +79,10 @@ export type BuildParams = {
   slippageBps: number;
   destinationTokenAccount: string;
   maxBytes: number;
-  /** Route controls (see src/lib/swap-routing.ts): DEX labels to restrict routing to. */
+  /** Route controls (see src/lib/swap-routing.ts): venue labels to restrict routing to. */
   dexes?: string;
-  /** Maximum accounts for the swap route (1 to 64; Jupiter's default is 64). */
-  maxAccounts?: number;
+  /** Venue labels to exclude (mutually exclusive with dexes). */
+  excludeDexes?: string;
 };
 
 export async function jupiterBuild(p: BuildParams): Promise<JupiterBuild> {
@@ -99,7 +99,7 @@ export async function jupiterBuild(p: BuildParams): Promise<JupiterBuild> {
     computeUnitPricePercentile: "veryHigh",
   });
   if (p.dexes) query.set("dexes", p.dexes);
-  if (p.maxAccounts != null) query.set("maxAccounts", String(p.maxAccounts));
+  else if (p.excludeDexes) query.set("excludeDexes", p.excludeDexes);
   const key = jupiterApiKey();
   return paced(async () => {
     let res: Response;
