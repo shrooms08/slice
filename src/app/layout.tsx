@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import { DM_Mono, Host_Grotesk } from "next/font/google";
 import { SolanaProviders } from "@/components/providers/SolanaProviders";
 import { INTRO_SCRIPT, IntroOverlay } from "@/components/brand/IntroOverlay";
+import { HOW_STORY_SCRIPT } from "@/lib/how-story";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { TestModeBanner } from "@/components/layout/TestModeBanner";
@@ -39,10 +40,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    // suppressHydrationWarning: the intro script may set data-intro on <html> before hydration.
+    // suppressHydrationWarning: the scripts below may set data-intro and data-how (the Home story)
+    // on <html> before hydration.
     <html lang="en" className={`${hostGrotesk.variable} ${dmMono.variable} antialiased`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: INTRO_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: HOW_STORY_SCRIPT }} />
       </head>
       <body>
         <IntroOverlay />

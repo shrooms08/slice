@@ -29,6 +29,7 @@ export function TokenIcon({ src, symbol, size = 18, className = "" }: { src: str
 
 type Icons = Record<string, string | null>; // item id -> icon (null: none)
 let icons: Icons | null = null;
+let coinIcons: Record<string, string> = {}; // CoinGecko coin id -> icon, from the same response
 let loading = false;
 const listeners = new Set<() => void>();
 
@@ -39,6 +40,7 @@ function load() {
     .then((r) => r.json() as Promise<CatalogueResponse>)
     .then((body) => {
       icons = Object.fromEntries((body.items ?? []).map((i) => [i.id, i.stockIcon ?? null]));
+      coinIcons = body.tokenIcons ?? {};
     })
     .catch(() => {
       // Prices or icons unavailable: every badge falls back to letters.
@@ -63,6 +65,11 @@ export function useStockIcons(): Icons | undefined {
     () => icons ?? undefined,
     () => undefined,
   );
+}
+
+/** A coin's icon by CoinGecko id, from the same one read (null: none); undefined while loading. */
+export function useCoinIcon(coingeckoId: string): string | null | undefined {
+  return useStockIcons() ? (coinIcons[coingeckoId] ?? null) : undefined;
 }
 
 /** The stock token icon for a catalogue item: beside cashback lines, on stubs and floating objects. */

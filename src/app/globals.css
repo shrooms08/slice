@@ -1590,10 +1590,10 @@ a.ticket:focus-visible {
 
 /* ---------- motion ---------- */
 /* Off screen (data-offscreen, set by PauseOffscreen and TopoArt) or in a hidden tab, CSS
-   animations pause where they are and resume from there. */
-[data-offscreen="true"] *,
-[data-offscreen="true"] *::before,
-[data-offscreen="true"] *::after,
+   animations pause where they are and resume from there. Off screen names the only parts that
+   animate under those hosts: a bare * restyled every dot of the hero's artwork (600 elements) in
+   the middle of a scroll. */
+[data-offscreen="true"] :is(.topo-art, .float-drift, .float-turn, .obj-sheen-band),
 html[data-hidden] *,
 html[data-hidden] *::before,
 html[data-hidden] *::after {
@@ -1967,6 +1967,347 @@ a.ticket:focus-visible {
   line-height: 1.45;
   color: var(--ink-2);
   text-wrap: pretty;
+}
+
+/* Without JavaScript nothing would ever reveal the cards: show them. */
+@media (scripting: none) {
+  .how .reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- home: the pinned ticket story ---------- */
+/* Off unless <html data-how="story"> (set before the first paint, src/lib/how-story.ts). */
+.how-scene,
+.how-dots {
+  display: none;
+}
+html[data-how="story"] {
+  & .how {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  /* The track: one screen of stage plus two screens of scroll for the three steps. svh, so a
+     phone's toolbar sliding in and out never changes the page height. */
+  & .how-run {
+    height: 300svh;
+    view-timeline: --how-run block;
+  }
+  & .how-stage {
+    position: sticky;
+    top: 0;
+    height: 100svh;
+  }
+  & .how-scene {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    pointer-events: none;
+  }
+  /* The step cards, all in one cell, as plain text. */
+  & .how-cards {
+    margin: 0;
+    gap: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  & .how-step {
+    grid-area: 1 / 1;
+  }
+  & .how-step .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  & .how-card {
+    height: auto;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  & .how-card-top {
+    justify-content: flex-start;
+  }
+  & .how-dots {
+    display: flex;
+    gap: 8px;
+  }
+  & .how-dots > span {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: rgba(11, 11, 12, 0.18);
+  }
+  & .how-dot-on {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: var(--ink);
+  }
+  /* On the light panel the ticket needs a lighter shadow, and none that outlines the whole ticket
+     once the stub has come off. */
+  & .how-scene .ticket::after {
+    box-shadow: 0 24px 48px rgba(11, 11, 12, 0.16);
+  }
+  & :is(.how-ticket, .how-token) {
+    flex: none;
+  }
+  & .how-ticket {
+    position: relative;
+    z-index: 1;
+    width: var(--ticket-w);
+  }
+  & .how-token {
+    width: var(--ticket-w);
+    box-shadow: 0 14px 32px rgba(11, 11, 12, 0.1);
+  }
+  & .how-scene .ticket .how-stub {
+    transition: none;
+    transform-origin: 24% 0;
+  }
+  /* Dims the stub until step 3. A wash, not transparency: the token row slides out from under it. */
+  & .how-stub::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--off-white-2);
+  }
+}
+.how-example {
+  line-height: 20px;
+  font-family: var(--font-dm-mono), ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--mono-label);
+}
+/* Two copies of the rate in one cell: ink, and the accent that lights up over it. */
+.how-back {
+  display: inline-grid;
+  font-weight: 600;
+}
+.how-back > span {
+  grid-area: 1 / 1;
+}
+
+/* Phones: headline, then the stage with the ticket on top and the step text under it, clear of
+   the nav pill and the bottom bar. */
+@media (max-width: 719.98px) {
+  html[data-how="story"] {
+    & .how {
+      padding-top: 32px;
+    }
+    & .how-stage {
+      --foot: calc(var(--dock-h, 72px) + 16px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: calc(80px + env(safe-area-inset-top)) 0 var(--foot);
+    }
+    & .how-scene {
+      --ticket-w: 100%;
+      order: -1;
+      flex: 1;
+      min-height: 0;
+      gap: 10px;
+      justify-content: center;
+    }
+    /* The ticket tightens with the screen's height: 230px tall on the shortest one (see
+       storyMinHeight in src/lib/how-story.ts), its usual size from about 800px. */
+    & .how-scene .ticket-main {
+      padding: clamp(16px, 2.6svh, 22px) 20px clamp(12px, 2svh, 18px);
+    }
+    & .how-scene .ticket-caption {
+      margin-top: clamp(10px, 2.2svh, 22px);
+    }
+    & .how-scene .ticket-price {
+      font-size: clamp(46px, 8svh, 64px);
+    }
+    & .how-scene .ticket-stub {
+      gap: 10px;
+      padding: clamp(14px, 2.2svh, 20px) 20px;
+    }
+    & .how-scene .barcode {
+      width: 52px;
+      height: 32px;
+    }
+    & .how-card-title {
+      margin-top: 2px;
+    }
+  }
+}
+
+/* Wider screens: headline and step text on the left, meeting around the middle of the screen; the
+   ticket on the right. The headline shares the stage's cell and sticks with it. */
+@media (min-width: 720px) {
+  html[data-how="story"] {
+    & .how-grid {
+      display: grid;
+    }
+    & .how-head,
+    & .how-run {
+      grid-area: 1 / 1;
+    }
+    & .how-head {
+      position: sticky;
+      top: 0;
+      align-self: start;
+      /* Exactly the stage's height, so both let go at the same scroll position. */
+      height: 100svh;
+      padding-bottom: calc(50svh - 16px);
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+    & .how-stage {
+      display: grid;
+      grid-template: "text scene" auto "dots scene" 1fr / minmax(0, 1fr) minmax(0, 1fr);
+      column-gap: clamp(28px, 6cqw, 96px);
+    }
+    & .how-cards {
+      grid-area: text;
+      margin-top: calc(50svh + 16px + clamp(28px, 4svh, 44px));
+      max-width: 400px;
+    }
+    & .how-dots {
+      grid-area: dots;
+      align-self: start;
+      margin-top: 24px;
+    }
+    & .how-scene {
+      --ticket-w: min(100%, 460px, calc((100svh - 260px) * 1.1));
+      grid-area: scene;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 88px 0 24px;
+    }
+    & .how-card-title {
+      margin-top: 8px;
+      font-size: clamp(26px, 2.8cqw, 38px);
+    }
+    & .how-card-body {
+      font-size: clamp(15px, 1.3cqw, 17px);
+    }
+  }
+}
+
+/* The story itself: keyframes over the pinned scroll, transform and opacity only, so the same
+   scroll position always gives the same picture, in both directions. Step 1 holds to 24%, step 2
+   from 40% to 58%, step 3 from 80%. The browser runs them from the scroll position (a view
+   timeline); where it cannot, HowStoryDriver sets the time of the same animations, held paused. */
+html[data-how="story"] :is(.how-step, .how-dot-on, .how-ticket, .how-token, .how-stub, .how-back-dim, .how-back-lit),
+html[data-how="story"] .how-stub::after {
+  animation-duration: 1s;
+  animation-timing-function: var(--ease-in-out);
+  animation-fill-mode: both;
+  animation-play-state: paused;
+}
+html[data-how="story"] {
+  & .how-step-1 {
+    animation-name: how-text-1;
+  }
+  & .how-step-2 {
+    animation-name: how-text-2;
+  }
+  & .how-step-3 {
+    animation-name: how-text-3;
+  }
+  & .how-dot-1 {
+    animation-name: how-dot-1;
+  }
+  & .how-dot-2 {
+    animation-name: how-dot-2;
+  }
+  & .how-dot-3 {
+    animation-name: how-dot-3;
+  }
+  & .how-ticket {
+    animation-name: how-ticket;
+  }
+  & .how-token {
+    animation-name: how-token;
+    animation-timing-function: var(--ease-out);
+  }
+  & .how-stub {
+    animation-name: how-stub;
+  }
+  & .how-stub::after {
+    animation-name: how-wash;
+  }
+  & .how-back-dim {
+    animation-name: how-dim;
+  }
+  & .how-back-lit {
+    animation-name: how-lit;
+  }
+}
+@supports (animation-timeline: view()) and (animation-range: contain 0% contain 100%) {
+  html[data-how="story"] :is(.how-step, .how-dot-on, .how-ticket, .how-token, .how-stub, .how-back-dim, .how-back-lit),
+html[data-how="story"] .how-stub::after {
+    animation-duration: auto;
+    animation-play-state: running;
+    animation-timeline: --how-run;
+    animation-range: contain 0% contain 100%;
+  }
+}
+@keyframes how-text-1 {
+  0%, 24% { opacity: 1; transform: none; }
+  32%, 100% { opacity: 0; transform: translateY(-12px); }
+}
+@keyframes how-text-2 {
+  0%, 30% { opacity: 0; transform: translateY(12px); }
+  38%, 58% { opacity: 1; transform: none; }
+  66%, 100% { opacity: 0; transform: translateY(-12px); }
+}
+@keyframes how-text-3 {
+  0%, 64% { opacity: 0; transform: translateY(12px); }
+  72%, 100% { opacity: 1; transform: none; }
+}
+@keyframes how-dot-1 {
+  0%, 28% { opacity: 1; }
+  36%, 100% { opacity: 0; }
+}
+@keyframes how-dot-2 {
+  0%, 28% { opacity: 0; }
+  36%, 62% { opacity: 1; }
+  70%, 100% { opacity: 0; }
+}
+@keyframes how-dot-3 {
+  0%, 62% { opacity: 0; }
+  70%, 100% { opacity: 1; }
+}
+/* Centred alone in steps 1 and 3, up to make room for the token row in step 2. */
+@keyframes how-ticket {
+  0%, 24% { transform: translateY(42px); }
+  40%, 58% { transform: none; }
+  74%, 100% { transform: translateY(30px); }
+}
+/* Out from under the ticket, then away below it. */
+@keyframes how-token {
+  0%, 24% { opacity: 0; transform: translateY(-52px); }
+  30% { opacity: 1; }
+  42%, 58% { opacity: 1; transform: none; }
+  68%, 100% { opacity: 0; transform: translateY(24px); }
+}
+/* The stub comes off along the tear line: a small drop and turn. */
+@keyframes how-stub {
+  0%, 66% { transform: none; }
+  82%, 100% { transform: translateY(18px) rotate(2.4deg); }
+}
+@keyframes how-wash {
+  0%, 60% { opacity: 0.58; }
+  72%, 100% { opacity: 0; }
+}
+@keyframes how-dim {
+  0%, 74% { opacity: 1; }
+  84%, 100% { opacity: 0; }
+}
+@keyframes how-lit {
+  0%, 74% { opacity: 0; }
+  84%, 100% { opacity: 1; }
 }
 
 /* ---------- token icons (CoinGecko) ---------- */

@@ -1,4 +1,5 @@
 import { maxFullRate, ratePercent } from "@/lib/catalogue";
+import { HowScene, HowStoryDriver } from "@/components/shop/HowStory";
 import { Reveal } from "@/components/ui/motion";
 
 const STEPS = [
@@ -22,36 +23,58 @@ function Wheel() {
   );
 }
 
-/** How it works: a monospace label, a two-part headline and three step cards. */
+/**
+ * How it works: a monospace label, a two-part headline and three step cards.
+ *
+ * The cards are the content, always in this order. Where the pinned story runs (<html
+ * data-how="story">, see src/lib/how-story.ts) .how-run becomes a tall scroll track, .how-stage
+ * sticks to the screen, the same cards become the step text that cross-fades, and the ticket scene
+ * shows beside them. Everywhere else the wrappers are plain blocks and the cards look as designed.
+ */
 export function HowItWorks() {
   return (
     <section className="how panel panel-light grain relative">
       <Wheel />
-      <div className="inner relative">
-        <p className="how-label">HOW IT WORKS</p>
-        <h2 className="t-h1 mt-5">
-          Three steps.
-          <br />
-          <span className="how-muted">One slice.</span>
-        </h2>
-        <ol className="how-cards">
-          {STEPS.map((s, i) => (
-            <li key={s.tag}>
-              <Reveal delay={i * 90} className="h-full">
-                <div className="how-card">
-                  <div className="how-card-top">
-                    <span>
-                      0{i + 1} / 0{STEPS.length}
-                    </span>
-                    <span>{s.tag}</span>
-                  </div>
-                  <h3 className="how-card-title">{s.title}</h3>
-                  <p className="how-card-body">{s.body}</p>
-                </div>
-              </Reveal>
-            </li>
-          ))}
-        </ol>
+      <div className="how-grid inner relative">
+        <div className="how-head">
+          <p className="how-label">HOW IT WORKS</p>
+          <h2 className="t-h1 mt-5">
+            Three steps.
+            <br />
+            <span className="how-muted">One slice.</span>
+          </h2>
+        </div>
+        <div className="how-run">
+          <div className="how-stage">
+            <ol className="how-cards">
+              {STEPS.map((s, i) => (
+                <li key={s.tag} className={`how-step how-step-${i + 1}`}>
+                  <Reveal delay={i * 90} className="h-full">
+                    <div className="how-card">
+                      <div className="how-card-top">
+                        <span>
+                          0{i + 1} / 0{STEPS.length}
+                        </span>
+                        <span>{s.tag}</span>
+                      </div>
+                      <h3 className="how-card-title">{s.title}</h3>
+                      <p className="how-card-body">{s.body}</p>
+                    </div>
+                  </Reveal>
+                </li>
+              ))}
+            </ol>
+            <div className="how-dots" aria-hidden>
+              {STEPS.map((s, i) => (
+                <span key={s.tag}>
+                  <span className={`how-dot-on how-dot-${i + 1}`} />
+                </span>
+              ))}
+            </div>
+            <HowScene />
+            <HowStoryDriver />
+          </div>
+        </div>
       </div>
     </section>
   );
